@@ -1,0 +1,54 @@
+name: Análisis SEO
+
+# Se ejecuta a mano: pestaña Actions → "Análisis SEO" → Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      sitio:
+        description: 'Tu web (ejemplo: electro265.es)'
+        required: true
+        type: string
+      competidores:
+        description: 'Competidores, separados por espacios o comas'
+        required: false
+        default: ''
+        type: string
+      paginas:
+        description: 'Páginas a rastrear por sitio (10-500)'
+        required: false
+        default: '100'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  analizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: curl, dom, mbstring, pdo_sqlite, sqlite3, zlib
+          tools: none
+
+      - name: Analizar
+        env:
+          SITIO: ${{ inputs.sitio }}
+          COMPETIDORES: ${{ inputs.competidores }}
+          PAGINAS: ${{ inputs.paginas }}
+        run: |
+          paginas=$(printf '%s' "$PAGINAS" | tr -cd '0-9')
+          paginas=$(( ${paginas:-100} < 10 ? 10 : (${paginas:-100} > 500 ? 500 : ${paginas:-100}) ))
+          # shellcheck disable=SC2086
+          php seo/bin/seo report "$SITIO" $(printf '%s' "$COMPETIDORES" | tr ',;' '  ') \
+            --max="$paginas" --out=informe-seo.html --summary="$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: informe-seo
+          path: informe-seo.html
+          retention-days: 30

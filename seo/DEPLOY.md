@@ -1,7 +1,21 @@
-# Publicar SEO Analyzer en internet
+# Usar SEO Analyzer en internet
 
-La herramienta analiza **cualquier web** que escribas en el panel. Para usarla desde cualquier sitio hay que
-publicarla en un servidor. Elige una opción.
+La herramienta analiza **cualquier web**. Hay dos formas de usarla sin instalar nada en tu ordenador.
+
+## Opción 0 – GitHub Actions (la más sencilla, sin servidor)
+GitHub ejecuta el análisis por ti y te entrega un informe en HTML. No hace falta hosting, contraseña ni instalar PHP.
+
+1. Fusiona (*Merge*) el pull request en `main`: GitHub solo muestra el botón para ejecutar flujos que están en `main`.
+2. En el repositorio, pestaña **Actions** → **Análisis SEO** → **Run workflow**.
+3. Escribe tu web, los competidores (separados por espacios o comas) y el número de páginas. Pulsa **Run workflow**.
+4. Cuando termine (unos minutos; más si un sitio pide esperar entre peticiones), abre la ejecución:
+   arriba verás un **resumen** con las puntuaciones y abajo, en **Artifacts**, el archivo `informe-seo` (un zip con `informe-seo.html`).
+5. Descomprime y abre `informe-seo.html` con doble clic.
+
+Los informes se guardan 30 días. Cada ejecución es un análisis nuevo.
+
+## Panel web propio (para análisis continuos con historial)
+Para tener el panel con proyectos e historial hay que publicarlo en un servidor. Elige una opción.
 
 > **Imprescindible:** define una contraseña (`SEO_PASSWORD`). Sin ella el panel se niega a abrirse desde internet.
 > Usa una contraseña larga (12+ caracteres), porque la herramienta hace peticiones a otras webs en tu nombre.

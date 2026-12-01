@@ -26,6 +26,8 @@ Fase 1: **gratuita**. Todo sale del rastreo de las páginas públicas; no necesi
 
 ## Uso
 
+**Sin instalar nada: GitHub Actions.** Pestaña *Actions* → *Análisis SEO* → *Run workflow* (ver [DEPLOY.md](DEPLOY.md)).
+
 **Panel web**
 
 ```bash
@@ -41,6 +43,7 @@ El análisis corre en segundo plano y la página muestra el progreso.
 php bin/seo audit tutienda.es --max=50                       # auditoría rápida en la terminal
 php bin/seo project "Mi tienda" tutienda.es rival1.com rival2.com --max=100
 php bin/seo analyze 1                                         # analiza el proyecto 1
+php bin/seo report tutienda.es rival1.com rival2.com --out=informe.html   # informe HTML de un solo archivo
 ```
 
 **Tests** (sin red): `php tests/run.php`

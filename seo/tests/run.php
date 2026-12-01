@@ -166,6 +166,20 @@ try {
     $check('report: internal redirect link flagged', true, in_array('internal_redirect_link', $ids, true));
     $check('report: page text dropped', false, isset($report['crawl']['pages'][0]['text']));
 
+    // One-shot report (what the GitHub Action runs): two aliases of the same fixture act as "site" and "competitor".
+    $out = sys_get_temp_dir() . '/seo-report-test-' . getmypid() . '.html';
+    $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/../bin/seo') . ' report ' . escapeshellarg("http://127.0.0.1:$port/")
+        . ' ' . escapeshellarg("http://localhost:$port/") . ' --max=10 --out=' . escapeshellarg($out) . ' 2>&1';
+    exec($cmd, $lines, $code);
+    $html = is_file($out) ? file_get_contents($out) : '';
+    $check('report: command succeeds', 0, $code);
+    $check('report: has audit section', true, str_contains($html, 'Auditoría: 127.0.0.1 (tu web)'));
+    $check('report: has gap section', true, str_contains($html, 'Gap de contenido'));
+    $check('report: has both sites', true, str_contains($html, 'Auditoría: localhost'));
+    $check('report: no forms or scripts', false, str_contains($html, '<form') || str_contains($html, '<script'));
+    $check('report: is self-contained', false, (bool) preg_match('#<link[^>]+stylesheet|<script src#', $html));
+    @unlink($out);
+
     $threw = false;
     try {
         (new Crawler())->crawl('http://127.0.0.1:1/');

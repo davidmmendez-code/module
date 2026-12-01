@@ -6,13 +6,15 @@
  *   php bin/seo audit <url> [--max=50]            Quick audit printed to the terminal
  *   php bin/seo project <name> <url> [competitor…] [--max=100]   Create a project
  *   php bin/seo analyze <project_id>              Run a full analysis (site + competitors)
+ *   php bin/seo report <url> [competidor…] [--max=100] [--out=informe.html] [--summary=resumen.md]
+ *                                                 One-shot analysis written to a single HTML file (used by GitHub Actions)
  *   php bin/seo worker                            Process queued runs one by one (the web UI starts it; also usable from cron)
  *   php bin/seo run <run_id>                      Execute one run directly
  *   php bin/seo projects                          List projects
  */
 require __DIR__ . '/../src/autoload.php';
 
-use Seo\{Crawler, Runner, Storage, Url};
+use Seo\{Crawler, Runner, StaticReport, Storage, Url};
 
 $args = array_slice($argv, 1);
 $opts = [];
@@ -73,6 +75,54 @@ switch ($cmd) {
         foreach ($store->analyses($runId) as $a) {
             echo "  {$a['site_url']}: " . ($a['status'] === 'done' ? "salud {$a['health']}, {$a['pages']} págs" : "ERROR {$a['error']}") . "\n";
         }
+        break;
+
+    case 'report':
+        $sites = [];
+        foreach ($args as $a) {
+            foreach (preg_split('/[\s,;]+/', $a) as $piece) {
+                if ($u = Url::fromInput($piece)) {
+                    $sites[Url::site($u)] ??= $u;
+                }
+            }
+        }
+        $sites = array_values($sites);
+        if (!$sites) {
+            exit("Uso: php bin/seo report <url> [competidor…] [--max=100] [--out=informe.html]\n");
+        }
+        $tmp = sys_get_temp_dir() . '/seo-report-' . getmypid();
+        $store = new Storage($tmp);
+        $max = max(10, (int) ($opts['max'] ?? 100));
+        $projectId = $store->createProject(Url::site($sites[0]), $sites[0], array_slice($sites, 1, 10), $max);
+        $runId = $store->createRun($store->project($projectId));
+        fwrite(STDERR, 'Analizando ' . count($sites) . " sitio(s), hasta $max páginas cada uno…\n");
+        (new Runner($store))->execute($runId);
+        $analyses = $store->analyses($runId);
+        foreach ($analyses as $a) {
+            fwrite(STDERR, '  ' . $a['site_url'] . ': ' . ($a['status'] === 'done' ? "salud {$a['health']}, {$a['pages']} páginas" : 'ERROR ' . $a['error']) . "\n");
+        }
+        if (!array_filter($analyses, fn($a) => $a['status'] === 'done')) {
+            exit("Ningún sitio se pudo analizar.\n");
+        }
+        $out = $opts['out'] ?? 'informe-seo.html';
+        file_put_contents($out, StaticReport::build($store, $projectId, $runId, $sites[0], array_slice($sites, 1, 10)));
+        echo "Informe: $out\n";
+        if (!empty($opts['summary'])) {
+            $md = "## Análisis SEO\n\n| Sitio | Salud | Errores | Avisos | Páginas |\n|---|---|---|---|---|\n";
+            foreach ($analyses as $a) {
+                $md .= '| ' . Url::site($a['site_url']) . ($a['is_main'] ? ' ★' : '') . ' | '
+                    . ($a['status'] === 'done' ? "{$a['health']}/100 | {$a['errors']} | {$a['warnings']} | {$a['pages']} |" : '— | — | — | ' . str_replace('|', '/', (string) $a['error']) . ' |') . "\n";
+            }
+            $cmp = is_file($store->comparisonPath($runId)) ? json_decode(file_get_contents($store->comparisonPath($runId)), true) : null;
+            if (!empty($cmp['gap']['missing'])) {
+                $md .= "\n**Temas que trabaja la competencia y tú no:** " . implode(', ', array_column(array_slice($cmp['gap']['missing'], 0, 12), 'term')) . "\n";
+            }
+            file_put_contents($opts['summary'], $md . "\nDescarga el informe completo en *Artifacts* (abajo).\n");
+        }
+        array_map('unlink', glob($tmp . '/reports/*') ?: []);
+        array_map('unlink', glob($tmp . '/*.*') ?: []);
+        @rmdir($tmp . '/reports');
+        @rmdir($tmp);
         break;
 
     case 'worker':
