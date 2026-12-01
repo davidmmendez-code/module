@@ -104,7 +104,13 @@ class Keywords
         $n = max(1, count($pages));
         foreach ($terms as $g => &$t) {
             // Boilerplate (menu/footer words on almost every page) is not a topic.
+            $headed = $t['in_title'] + $t['in_h1'];
             if ($n >= 5 && $t['pages'] / $n >= 0.6 && $t['in_title'] < $t['pages'] * 0.3) {
+                unset($terms[$g]);
+                continue;
+            }
+            // Repeated body-only phrases (legal notes, banners, widgets) are template text.
+            if ($n >= 5 && $headed === 0 && str_contains($g, ' ') && $t['pages'] / $n >= 0.3) {
                 unset($terms[$g]);
                 continue;
             }

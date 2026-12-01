@@ -152,9 +152,20 @@ class PageParser
         $data['internal_links'] = array_values($internal);
         $data['external_links'] = array_values($external);
 
-        // Visible text: drop non-content elements before reading the body.
-        foreach ($xp->query('//script|//style|//noscript|//template|//svg|//iframe') as $n) {
-            $n->parentNode?->removeChild($n);
+        // Visible text: drop non-content elements and site chrome (menus, footer, cookie banners)
+        // so the text reflects what the page is about.
+        $chrome = '//script|//style|//noscript|//template|//svg|//iframe|//header[not(.//h1)]|//nav|//footer|//aside|//form[not(.//h1)]'
+            . '|//*[@role="navigation" or @role="banner" or @role="contentinfo" or @role="dialog" or @aria-modal="true"]';
+        $tokens = ['cookie', 'consent', 'gdpr', 'rgpd', 'cmp-', 'newsletter', 'modal', 'popup'];
+        $chrome .= '|//*[' . implode(' or ', array_map(fn($t) => "contains(translate(@id,'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'$t') or contains(translate(@class,'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'$t')", $tokens)) . ']';
+        $remove = [];
+        foreach ($xp->query($chrome) as $n) {
+            $remove[] = $n;
+        }
+        foreach ($remove as $n) {
+            if ($n->nodeName !== 'body' && $n->nodeName !== 'html') {
+                $n->parentNode?->removeChild($n);
+            }
         }
         $body = $xp->query('//body')->item(0);
         $bodyText = $body ? self::clean($body->textContent) : '';
@@ -172,7 +183,7 @@ class PageParser
             (bool) preg_match('/prestashop|\/modules\/ps_|var prestashop/i', $sample) => 'PrestaShop',
             str_contains($sample, 'woocommerce') => 'WordPress + WooCommerce',
             str_contains($sample, '/wp-content/') || str_contains($sample, '/wp-includes/') => 'WordPress',
-            str_contains($sample, 'Magento') || str_contains($sample, 'mage/') => 'Magento',
+            str_contains($sample, 'Magento_') || str_contains($sample, 'data-mage-init') => 'Magento',
             (bool) preg_match('/<meta[^>]+generator[^>]+content="([^"]+)"/i', $sample, $m) => $m[1],
             default => null,
         };

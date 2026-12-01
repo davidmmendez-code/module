@@ -68,6 +68,9 @@ class Crawler
             }
             $res = $prefetched[$url] ?? $this->fetcher->get($url);
             unset($prefetched[$url]);
+            if ($res['final_url'] === $url) {
+                $res['redirects'] = []; // e.g. the home page reached after apex → www
+            }
             if ($this->onProgress) {
                 ($this->onProgress)(count($pages) + 1, $this->maxPages, $url);
             }
