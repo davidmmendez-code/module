@@ -21,19 +21,29 @@ class Crawler
 
         // Resolve the canonical host first (http → https, apex → www…).
         $home = $this->fetcher->get($startUrl);
+        if ($home['status'] === 0) {
+            throw new \RuntimeException('No se pudo acceder a ' . $startUrl . ($home['error'] ? ': ' . $home['error'] : '') . '. Puede que el sitio esté caído o bloquee este servidor.');
+        }
         $origin = $this->origin($home['final_url'] ?: $startUrl);
 
         $robotsRes = $this->fetcher->get($origin . '/robots.txt');
         $robotsOk = $robotsRes['status'] === 200 && !str_contains(strtolower($robotsRes['headers']['content-type'] ?? 'text/plain'), 'html');
         $robots = new RobotsTxt($robotsOk ? $robotsRes['body'] : '', $robotsOk);
 
+        // Honour Crawl-delay (capped at 10 s so one site cannot stall the whole run).
+        $delayMs = max($this->delayMs, (int) min(10000, ($robots->crawlDelay ?? 0) * 1000));
+
         $sitemapUrls = $robots->sitemaps ?: [$origin . '/sitemap.xml'];
         $sitemap = (new Sitemap($this->fetcher))->collect($sitemapUrls, 5000);
 
-        $queue = [[$home['final_url'] ?: $startUrl, 0, null]];
-        foreach (array_slice($sitemap['urls'], 0, $this->maxPages) as $u) {
+        $inSitemap = array_flip($sitemap['urls']);
+        // Links found from the home page come first (they show the real structure);
+        // sitemap URLs fill the remaining budget and reveal pages not reachable by links.
+        $queue = [[$home['final_url'] ?: $startUrl, 0]];
+        $sitemapQueue = [];
+        foreach ($sitemap['urls'] as $u) {
             if (Url::sameSite($u, $origin)) {
-                $queue[] = [$u, 1, 'sitemap'];
+                $sitemapQueue[] = [$u, null];
             }
         }
 
@@ -43,8 +53,8 @@ class Crawler
         $blocked = [];
         $prefetched = [($home['final_url'] ?: $startUrl) => $home, $startUrl => $home];
 
-        while ($queue && count($pages) < $this->maxPages) {
-            [$url, $depth, $from] = array_shift($queue);
+        while (($queue || $sitemapQueue) && count($pages) < $this->maxPages) {
+            [$url, $depth] = $queue ? array_shift($queue) : array_shift($sitemapQueue);
             if (isset($seen[$url])) {
                 continue;
             }
@@ -54,7 +64,7 @@ class Crawler
                 continue;
             }
             if (!isset($prefetched[$url]) && $pages) {
-                usleep($this->delayMs * 1000);
+                usleep($delayMs * 1000);
             }
             $res = $prefetched[$url] ?? $this->fetcher->get($url);
             unset($prefetched[$url]);
@@ -74,8 +84,8 @@ class Crawler
                 'redirects' => $res['redirects'],
                 'time_ms' => $res['time_ms'],
                 'bytes' => $res['bytes'],
-                'depth' => $depth,
-                'in_sitemap' => in_array($url, $sitemap['urls'], true),
+                'depth' => $depth, // null = only known from the sitemap, not reached by links
+                'in_sitemap' => isset($inSitemap[$url]),
                 'is_html' => $isHtml,
                 'x_robots' => strtolower($res['headers']['x-robots-tag'] ?? ''),
                 'hsts' => isset($res['headers']['strict-transport-security']),
@@ -85,16 +95,16 @@ class Crawler
 
             // Follow redirect targets as their own page so their status is checked too.
             if ($res['redirects'] && $res['final_url'] !== $url && Url::sameSite($res['final_url'], $origin)) {
-                $queue[] = [$res['final_url'], $depth, $url];
+                array_unshift($queue, [$res['final_url'], $depth]);
             }
-            if ($depth >= $this->maxDepth || !$isHtml) {
+            if (!$isHtml || ($depth !== null && $depth >= $this->maxDepth)) {
                 continue;
             }
             $noFollowPage = str_contains($parsed['meta_robots'], 'nofollow');
             foreach ($parsed['internal_links'] as $link) {
                 $inlinks[$link['url']] = ($inlinks[$link['url']] ?? 0) + 1;
                 if (!$noFollowPage && !$link['nofollow'] && !isset($seen[$link['url']]) && !$this->isAsset($link['url'])) {
-                    $queue[] = [$link['url'], $depth + 1, $url];
+                    $queue[] = [$link['url'], $depth === null ? null : $depth + 1];
                 }
             }
         }
@@ -109,10 +119,10 @@ class Crawler
             'origin' => $origin,
             'site' => Url::site($origin),
             'crawled_at' => date('c'),
-            'robots' => ['exists' => $robots->exists, 'blocks_all' => $robots->blocksEverything(), 'sitemaps' => $robots->sitemaps, 'blocked_urls' => $blocked],
+            'robots' => ['exists' => $robots->exists, 'crawl_delay' => $robots->crawlDelay, 'blocks_all' => $robots->blocksEverything(), 'sitemaps' => $robots->sitemaps, 'blocked_urls' => $blocked],
             'sitemap' => ['found' => $sitemap['found'], 'url_count' => count($sitemap['urls']), 'errors' => $sitemap['errors']],
             'pages' => array_values($pages),
-            'uncrawled_queue' => count(array_filter($queue, fn($q) => !isset($seen[$q[0]]))),
+            'uncrawled_queue' => count(array_unique(array_filter(array_column(array_merge($queue, $sitemapQueue), 0), fn($u) => !isset($seen[$u])))),
         ];
     }
 
@@ -124,6 +134,6 @@ class Crawler
 
     private function isAsset(string $url): bool
     {
-        return (bool) preg_match('#\.(jpe?g|png|gif|webp|avif|svg|ico|pdf|zip|rar|mp4|mp3|webm|css|js|woff2?|ttf|xml|json|docx?|xlsx?)(\?|$)#i', $url);
+        return (bool) preg_match('#\.(jpe?g|png|gif|webp|avif|svg|ico|pdf|zip|rar|mp4|mp3|webm|css|js|woff2?|ttf|xml|json|txt|md|docx?|xlsx?)(\?|$)#i', $url);
     }
 }

@@ -13,12 +13,15 @@ class RobotsTxt
     public array $sitemaps = [];
     public bool $exists;
     public string $raw;
+    /** Crawl-delay in seconds for our group (or *), if declared. */
+    public ?float $crawlDelay = null;
 
     public function __construct(string $content, bool $exists = true, string $agent = 'seoanalyzerbot')
     {
         $this->exists = $exists;
         $this->raw = $content;
         $groups = [];
+        $delays = [];
         $currentAgents = [];
         $lastWasAgent = false;
         foreach (preg_split('/\r\n|\r|\n/', $content) as $line) {
@@ -41,6 +44,11 @@ class RobotsTxt
                 continue;
             }
             $lastWasAgent = false;
+            if ($key === 'crawl-delay' && is_numeric($value)) {
+                foreach ($currentAgents as $ua) {
+                    $delays[$ua] = (float) $value;
+                }
+            }
             if ($key === 'allow' || $key === 'disallow') {
                 foreach ($currentAgents as $ua) {
                     $groups[$ua][] = ['allow' => $key === 'allow', 'pattern' => $value];
@@ -48,6 +56,7 @@ class RobotsTxt
             }
         }
         $this->rules = $groups[$agent] ?? $groups['*'] ?? [];
+        $this->crawlDelay = $delays[$agent] ?? $delays['*'] ?? null;
     }
 
     public function isAllowed(string $url): bool

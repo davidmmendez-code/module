@@ -16,11 +16,13 @@ class PageParser
             'internal_links' => [], 'external_links' => [], 'nofollow_links' => 0,
             'images' => 0, 'images_without_alt' => 0, 'images_without_dimensions' => 0,
             'hreflang' => [], 'schema_types' => [], 'og' => [], 'twitter_card' => false,
-            'scripts' => 0, 'stylesheets' => 0, 'inline_bytes' => 0, 'mixed_content' => 0,
+            'scripts' => 0, 'stylesheets' => 0, 'inline_bytes' => 0, 'mixed_content' => 0, 'cms' => null,
         ];
         if (trim($html) === '') {
             return $data;
         }
+
+        $data['cms'] = self::detectCms($html);
 
         $doc = new \DOMDocument();
         $prev = libxml_use_internal_errors(true);
@@ -160,6 +162,20 @@ class PageParser
         $data['word_count'] = $bodyText === '' ? 0 : count(preg_split('/\s+/u', $bodyText));
 
         return $data;
+    }
+
+    public static function detectCms(string $html): ?string
+    {
+        $sample = substr($html, 0, 300000);
+        return match (true) {
+            str_contains($sample, 'cdn.shopify.com') || str_contains($sample, 'Shopify.theme') => 'Shopify',
+            (bool) preg_match('/prestashop|\/modules\/ps_|var prestashop/i', $sample) => 'PrestaShop',
+            str_contains($sample, 'woocommerce') => 'WordPress + WooCommerce',
+            str_contains($sample, '/wp-content/') || str_contains($sample, '/wp-includes/') => 'WordPress',
+            str_contains($sample, 'Magento') || str_contains($sample, 'mage/') => 'Magento',
+            (bool) preg_match('/<meta[^>]+generator[^>]+content="([^"]+)"/i', $sample, $m) => $m[1],
+            default => null,
+        };
     }
 
     private static function imgAlt(\DOMElement $a): string

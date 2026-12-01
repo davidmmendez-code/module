@@ -1,0 +1,83 @@
+#!/usr/bin/env php
+<?php
+/**
+ * SEO Analyzer – command line.
+ *
+ *   php bin/seo audit <url> [--max=50]            Quick audit printed to the terminal
+ *   php bin/seo project <name> <url> [competitor…] [--max=100]   Create a project
+ *   php bin/seo analyze <project_id>              Run a full analysis (site + competitors)
+ *   php bin/seo run <run_id>                      Execute a queued run (used by the web UI)
+ *   php bin/seo projects                          List projects
+ */
+require __DIR__ . '/../src/autoload.php';
+
+use Seo\{Crawler, Runner, Storage, Url};
+
+$args = array_slice($argv, 1);
+$opts = [];
+foreach ($args as $i => $a) {
+    if (preg_match('/^--(\w+)=(.*)$/', $a, $m)) {
+        $opts[$m[1]] = $m[2];
+        unset($args[$i]);
+    }
+}
+$args = array_values($args);
+$cmd = array_shift($args) ?? 'help';
+
+switch ($cmd) {
+    case 'audit':
+        $url = Url::fromInput($args[0] ?? '') ?? exit("Uso: php bin/seo audit <url> [--max=50]\n");
+        $c = new Crawler();
+        $c->maxPages = (int) ($opts['max'] ?? 50);
+        $c->onProgress = fn($d, $m, $u) => fwrite(STDERR, "\r\033[K[$d/$m] " . mb_substr($u, 0, 100));
+        $report = Runner::buildReport($c->crawl($url));
+        fwrite(STDERR, "\n");
+        $a = $report['audit'];
+        echo "\n{$report['crawl']['site']} — Salud: {$a['health']}/100 — {$a['counts']['error']} errores, {$a['counts']['warning']} avisos, {$a['counts']['notice']} notas\n\n";
+        foreach ($a['issues'] as $i) {
+            printf("  %-8s %-55s %5d\n", strtoupper($i['sev']), mb_strimwidth($i['title'], 0, 55, '…'), $i['count']);
+        }
+        echo "\nTemas principales:\n";
+        foreach (array_slice($report['keywords'], 0, 20) as $t) {
+            printf("  %-40s %6.1f  (%d págs)\n", $t['term'], $t['score'], $t['pages']);
+        }
+        if (isset($opts['json'])) {
+            file_put_contents($opts['json'], json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            echo "\nInforme JSON: {$opts['json']}\n";
+        }
+        break;
+
+    case 'project':
+        [$name, $url] = [$args[0] ?? null, Url::fromInput($args[1] ?? '')];
+        if (!$name || !$url) {
+            exit("Uso: php bin/seo project <nombre> <url> [competidor…] [--max=100]\n");
+        }
+        $comps = array_values(array_filter(array_map([Url::class, 'fromInput'], array_slice($args, 2))));
+        $id = (new Storage())->createProject($name, $url, $comps, (int) ($opts['max'] ?? 100));
+        echo "Proyecto $id creado.\n";
+        break;
+
+    case 'projects':
+        foreach ((new Storage())->projects() as $p) {
+            echo "#{$p['id']}  {$p['name']}  {$p['domain']}  vs " . implode(', ', $p['competitors']) . "\n";
+        }
+        break;
+
+    case 'analyze':
+        $store = new Storage();
+        $p = $store->project((int) ($args[0] ?? 0)) ?? exit("Proyecto no encontrado\n");
+        $runId = $store->createRun($p);
+        echo "Análisis $runId en curso…\n";
+        (new Runner($store))->execute($runId);
+        foreach ($store->analyses($runId) as $a) {
+            echo "  {$a['site_url']}: " . ($a['status'] === 'done' ? "salud {$a['health']}, {$a['pages']} págs" : "ERROR {$a['error']}") . "\n";
+        }
+        break;
+
+    case 'run':
+        (new Runner(new Storage()))->execute((int) ($args[0] ?? 0));
+        break;
+
+    default:
+        echo preg_replace('/^.*?\/\*\*|\*\/.*$/s', '', file_get_contents(__FILE__, false, null, 0, 900)) . "\n";
+}
