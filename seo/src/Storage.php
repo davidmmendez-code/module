@@ -12,7 +12,7 @@ class Storage
 
     public function __construct(?string $dir = null)
     {
-        $this->dir = $dir ?? (getenv('SEO_DATA_DIR') ?: dirname(__DIR__) . '/var');
+        $this->dir = $dir ?? (Config::get('SEO_DATA_DIR') ?: dirname(__DIR__) . '/var');
         if (!is_dir($this->dir . '/reports')) {
             mkdir($this->dir . '/reports', 0775, true);
         }
@@ -108,6 +108,21 @@ class Storage
         $st = $this->db->prepare('SELECT * FROM run WHERE id=?');
         $st->execute([$id]);
         return $st->fetch() ?: null;
+    }
+
+    public function nextQueuedRun(): ?array
+    {
+        return $this->db->query("SELECT * FROM run WHERE status='queued' ORDER BY id LIMIT 1")->fetch() ?: null;
+    }
+
+    /** Marks runs left in 'running' as failed. Only call while holding the worker lock. */
+    public function failInterrupted(): int
+    {
+        $now = date('c');
+        $this->db->prepare("UPDATE analysis SET status='error', error='Interrumpido', finished_at=? WHERE status IN ('running','queued') AND run_id IN (SELECT id FROM run WHERE status='running')")->execute([$now]);
+        $st = $this->db->prepare("UPDATE run SET status='error', message='Interrumpido: el proceso se detuvo', finished_at=? WHERE status='running'");
+        $st->execute([$now]);
+        return $st->rowCount();
     }
 
     public function runs(int $projectId): array

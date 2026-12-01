@@ -45,8 +45,12 @@ php bin/seo analyze 1                                         # analiza el proye
 
 **Tests** (sin red): `php tests/run.php`
 
+Los análisis se ponen en cola y los procesa un *worker* en segundo plano (`php bin/seo worker`, también válido desde cron).
+
 Los datos se guardan en `var/` (SQLite + informes JSON). Se puede cambiar con `SEO_DATA_DIR`.
-En hosting con PHP-FPM, define `SEO_PHP_BIN` con la ruta del PHP de línea de comandos.
+
+**Publicarlo en internet:** mira [DEPLOY.md](DEPLOY.md) (Docker o hosting con PHP). Con contraseña, protección CSRF
+y bloqueo de direcciones internas. Sin contraseña, el panel solo abre desde localhost.
 
 ## Limitaciones de la fase gratuita
 

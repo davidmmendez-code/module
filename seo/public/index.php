@@ -4,9 +4,16 @@
  */
 require __DIR__ . '/../src/autoload.php';
 
-use Seo\{Auditor, Storage, Url};
+use Seo\{Auditor, Auth, Config, Storage, Url};
+
+Auth::start(); // login page / blocks remote access without a password; exits when not allowed
+ob_start(fn($html) => Auth::injectCsrf($html));
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    Auth::checkCsrf();
+}
 
 $store = new Storage();
+$maxLimit = Config::int('SEO_MAX_PAGES_LIMIT', 500);
 $h = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
 $self = strtok($_SERVER['REQUEST_URI'] ?? '/', '?');
 
@@ -21,12 +28,18 @@ function parse_sites(string $raw): array
     return array_values($out);
 }
 
+/** Queues a run and starts the background worker. Returns false if the host cannot start processes. */
 function start_run(Storage $store, array $project): int
 {
     $runId = $store->createRun($project);
-    $php = getenv('SEO_PHP_BIN') ?: (PHP_BINARY && !str_contains(PHP_BINARY, 'fpm') ? PHP_BINARY : 'php');
-    $log = $store->dir . '/run-' . $runId . '.log';
-    exec(escapeshellarg($php) . ' ' . escapeshellarg(dirname(__DIR__) . '/bin/seo') . ' run ' . $runId . ' > ' . escapeshellarg($log) . ' 2>&1 &');
+    $disabled = array_map('trim', explode(',', (string) ini_get('disable_functions')));
+    if (function_exists('exec') && !in_array('exec', $disabled, true)) {
+        $php = Seo\Config::get('SEO_PHP_BIN') ?: (is_executable(PHP_BINDIR . '/php') ? PHP_BINDIR . '/php' : 'php');
+        exec(escapeshellarg($php) . ' ' . escapeshellarg(dirname(__DIR__) . '/bin/seo') . ' worker > ' . escapeshellarg($store->dir . '/worker.log') . ' 2>&1 &');
+    } else {
+        $_SESSION['flash'] = 'Análisis en cola, pero este hosting no permite procesos en segundo plano. '
+            . 'Programa un cron cada minuto: php ' . dirname(__DIR__) . '/bin/seo worker';
+    }
     return $runId;
 }
 
@@ -73,7 +86,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'save') {
         $domain = parse_sites($_POST['domain'] ?? '')[0] ?? null;
         $comps = array_values(array_filter(parse_sites($_POST['competitors'] ?? ''), fn($c) => !$domain || !Url::sameSite($c, $domain)));
-        $max = max(10, min(2000, (int) ($_POST['max_pages'] ?? 100)));
+        $max = max(10, min($maxLimit, (int) ($_POST['max_pages'] ?? 100)));
         $name = trim($_POST['name'] ?? '') ?: ($domain ? Url::site($domain) : '');
         if ($domain) {
             if ($id) {
@@ -124,56 +137,12 @@ $tab = $_GET['tab'] ?? 'resumen';
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= $project ? $h($project['name']) . ' · ' : '' ?>SEO Analyzer</title>
-<style>
-:root{--bg:#f6f7f9;--surface:#fff;--surface2:#f0f2f5;--text:#16181d;--muted:#5d6472;--border:#e2e5ea;--accent:#2f6fed;--accent-ink:#fff;
---good:#1f9d55;--mid:#d68a00;--bad:#d64545;--error-bg:#fdecec;--warning-bg:#fff4dc;--notice-bg:#e8f0fe;--shadow:0 1px 2px rgba(16,24,40,.06)}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--surface:#171a21;--surface2:#1f232c;--text:#e7e9ee;--muted:#9aa2b1;--border:#2a2f3a;--accent:#5b8dff;
---good:#3cc47c;--mid:#f0a92e;--bad:#f06a6a;--error-bg:#3a1e21;--warning-bg:#3a2f17;--notice-bg:#1c2a45;--shadow:none}}
-*{box-sizing:border-box}body{margin:0;font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
-a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
-header.top{background:var(--surface);border-bottom:1px solid var(--border);padding:12px 24px;display:flex;align-items:center;gap:16px}
-header.top .logo{font-weight:700;font-size:16px;color:var(--text)}header.top .logo span{color:var(--accent)}
-main{max-width:1240px;margin:0 auto;padding:24px 16px 64px}
-h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:28px 0 12px}h3{font-size:15px;margin:0 0 8px}
-.muted{color:var(--muted)}.small{font-size:12px}
-.card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px;box-shadow:var(--shadow)}
-.grid{display:grid;gap:16px}.g2{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}.g4{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
-.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:8px;padding:7px 14px;font:inherit;cursor:pointer}
-.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}.btn.danger{color:var(--bad)}.btn:disabled{opacity:.5;cursor:default}
-input,textarea{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px 10px;width:100%}
-label{display:block;font-weight:600;margin:12px 0 4px}label .muted{font-weight:400}
-table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);vertical-align:top}
-th{font-size:12px;color:var(--muted);font-weight:600;background:var(--surface2);position:sticky;top:0}
-td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
-.table-wrap{overflow:auto;max-height:640px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
-.tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin:20px 0;overflow-x:auto}
-.tabs a{padding:10px 14px;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap}.tabs a.on{color:var(--text);border-color:var(--accent);font-weight:600}.tabs a:hover{text-decoration:none;color:var(--text)}
-.ring .track{fill:none;stroke:var(--surface2);stroke-width:10}.ring .val{fill:none;stroke-width:10;stroke-linecap:round}
-.ring.good .val{stroke:var(--good)}.ring.mid .val{stroke:var(--mid)}.ring.bad .val{stroke:var(--bad)}
-.ring text{font-size:26px;font-weight:700;fill:var(--text)}.ring.empty{display:grid;place-items:center;border-radius:50%;border:10px solid var(--surface2);color:var(--muted)}
-.pill{display:inline-block;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:600}
-.pill.error{background:var(--error-bg);color:var(--bad)}.pill.warning{background:var(--warning-bg);color:var(--mid)}.pill.notice{background:var(--notice-bg);color:var(--accent)}
-.pill.ok{background:var(--surface2);color:var(--good)}
-.stat{display:flex;flex-direction:column}.stat b{font-size:24px;font-variant-numeric:tabular-nums}
-.site-head{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
-details.issue{border-bottom:1px solid var(--border)}details.issue summary{display:flex;gap:12px;align-items:center;padding:10px 4px;cursor:pointer;list-style:none}
-details.issue summary::-webkit-details-marker{display:none}details.issue summary .t{flex:1}details.issue .body{padding:0 4px 14px 4px}
-details.issue ul{margin:8px 0 0;padding-left:18px;max-height:280px;overflow:auto}details.issue li{word-break:break-all}
-.bar{height:8px;border-radius:4px;background:var(--surface2);overflow:hidden;min-width:60px}.bar i{display:block;height:100%;background:var(--accent)}
-.progress{height:6px;background:var(--surface2);border-radius:3px;overflow:hidden;margin-top:6px}.progress i{display:block;height:100%;background:var(--accent);transition:width .5s}
-.main-row td{background:color-mix(in srgb,var(--accent) 7%,transparent)}
-.best{color:var(--good);font-weight:700}.worst{color:var(--bad)}
-.site-chip{display:inline-block;padding:2px 8px;border-radius:6px;background:var(--surface2);margin:2px 4px 2px 0;font-size:12px}
-.empty-state{text-align:center;padding:48px 16px}
-.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.spacer{flex:1}
-.url{word-break:break-all}
-.cmp td:first-child{white-space:nowrap}
-@media (max-width:640px){header.top{padding:12px 16px}th,td{padding:6px}}
-</style>
+<style><?= file_get_contents(__DIR__ . '/../src/style.css') ?></style>
 </head>
 <body>
-<header class="top"><a class="logo" href="<?= $h($self) ?>">SEO<span>Analyzer</span></a><span class="muted small">Auditoría y competencia</span></header>
+<header class="top"><a class="logo" href="<?= $h($self) ?>">SEO<span>Analyzer</span></a><span class="muted small">Auditoría y competencia</span><?php if (Auth::enabled()): ?><span class="spacer"></span><a class="small" href="?logout=1">Salir</a><?php endif; ?></header>
 <main>
+<?php if (!empty($_SESSION['flash'])): ?><div class="card" style="margin-bottom:16px;border-color:var(--mid)"><?= $h($_SESSION['flash']) ?></div><?php unset($_SESSION['flash']); endif; ?>
 <?php if (!$project): ?>
     <?php $projects = $store->projects(); ?>
     <div class="grid g2">
@@ -202,7 +171,7 @@ details.issue ul{margin:8px 0 0;padding-left:18px;max-height:280px;overflow:auto
             <label>Competidores <span class="muted">(uno por línea, máx. 10)</span></label>
             <textarea name="competitors" rows="4" placeholder="competidor1.com&#10;competidor2.com"></textarea>
             <label>Nombre <span class="muted">(opcional)</span></label><input name="name">
-            <label>Páginas a rastrear por sitio</label><input name="max_pages" type="number" value="100" min="10" max="2000">
+            <label>Páginas a rastrear por sitio</label><input name="max_pages" type="number" value="100" min="10" max="<?= $maxLimit ?>">
             <p class="small muted">Se respeta robots.txt y su Crawl-delay: los sitios que lo piden se rastrean más despacio.</p>
             <label class="row" style="font-weight:400"><input type="checkbox" name="run_now" value="1" checked style="width:auto"> Analizar al crear</label>
             <p><button class="btn primary">Crear proyecto</button></p>
@@ -431,7 +400,7 @@ details.issue ul{margin:8px 0 0;padding-left:18px;max-height:280px;overflow:auto
                 <label>Nombre</label><input name="name" value="<?= $h($project['name']) ?>">
                 <label>Tu web</label><input name="domain" value="<?= $h($project['domain']) ?>" required>
                 <label>Competidores</label><textarea name="competitors" rows="4"><?= $h(implode("\n", $project['competitors'])) ?></textarea>
-                <label>Páginas por sitio</label><input name="max_pages" type="number" min="10" max="2000" value="<?= (int) $project['max_pages'] ?>">
+                <label>Páginas por sitio</label><input name="max_pages" type="number" min="10" max="<?= $maxLimit ?>" value="<?= (int) $project['max_pages'] ?>">
                 <p><button class="btn primary">Guardar</button></p>
             </form>
             <form class="card" method="post" onsubmit="return confirm('¿Borrar el proyecto y todos sus análisis?')" style="align-self:start">

@@ -6,7 +6,8 @@
  *   php bin/seo audit <url> [--max=50]            Quick audit printed to the terminal
  *   php bin/seo project <name> <url> [competitor…] [--max=100]   Create a project
  *   php bin/seo analyze <project_id>              Run a full analysis (site + competitors)
- *   php bin/seo run <run_id>                      Execute a queued run (used by the web UI)
+ *   php bin/seo worker                            Process queued runs one by one (the web UI starts it; also usable from cron)
+ *   php bin/seo run <run_id>                      Execute one run directly
  *   php bin/seo projects                          List projects
  */
 require __DIR__ . '/../src/autoload.php';
@@ -71,6 +72,18 @@ switch ($cmd) {
         (new Runner($store))->execute($runId);
         foreach ($store->analyses($runId) as $a) {
             echo "  {$a['site_url']}: " . ($a['status'] === 'done' ? "salud {$a['health']}, {$a['pages']} págs" : "ERROR {$a['error']}") . "\n";
+        }
+        break;
+
+    case 'worker':
+        $store = new Storage();
+        $lock = fopen($store->dir . '/worker.lock', 'c');
+        if (!flock($lock, LOCK_EX | LOCK_NB)) {
+            exit(0); // another worker is already processing the queue
+        }
+        $store->failInterrupted(); // we hold the lock, so nothing can really be running
+        while ($next = $store->nextQueuedRun()) {
+            (new Runner($store))->execute((int) $next['id']);
         }
         break;
 

@@ -5,7 +5,10 @@
  */
 require __DIR__ . '/../src/autoload.php';
 
-use Seo\{Auditor, Competitors, Crawler, Keywords, PageParser, RobotsTxt, Runner, Url};
+use Seo\{Auditor, Competitors, Crawler, Fetcher, Keywords, PageParser, RobotsTxt, Runner, Storage, Url};
+
+// The crawler test below talks to 127.0.0.1; the SSRF tests turn the guard back on explicitly.
+putenv('SEO_ALLOW_PRIVATE=1');
 
 $failures = 0;
 $check = function (string $name, $expected, $actual) use (&$failures) {
@@ -175,6 +178,36 @@ try {
     @unlink($docroot . '/router.php');
     @rmdir($docroot);
 }
+
+// ---- SSRF guard ----
+foreach (['127.0.0.1' => false, '10.1.2.3' => false, '192.168.0.5' => false, '172.16.9.9' => false, '169.254.169.254' => false,
+          '100.64.1.1' => false, '0.0.0.0' => false, '::1' => false, 'fd00::1' => false, 'fe80::1' => false, '::ffff:127.0.0.1' => false,
+          '93.184.216.34' => true, '8.8.8.8' => true, '2606:4700:4700::1111' => true] as $ip => $public) {
+    $check("isPublicIp($ip)", $public, Fetcher::isPublicIp($ip));
+}
+$strict = new Fetcher();
+$strict->allowPrivate = false;
+foreach (['http://127.0.0.1/', 'http://localhost/', 'http://169.254.169.254/latest/meta-data/', 'http://[::1]/', 'http://example.com:22/'] as $u) {
+    $r = $strict->get($u);
+    $check("blocked: $u", [0, true], [$r['status'], $r['error'] !== null && str_contains($r['error'], 'no permitida')]);
+}
+
+// ---- Run queue ----
+$dir = sys_get_temp_dir() . '/seo-store-' . getmypid();
+$st = new Storage($dir);
+$pid = $st->createProject('t', 'https://a.com/', ['https://b.com/'], 50);
+$r1 = $st->createRun($st->project($pid));
+$r2 = $st->createRun($st->project($pid));
+$check('queue: oldest queued run first', $r1, (int) $st->nextQueuedRun()['id']);
+$st->setRun($r1, 'running');
+$st->updateAnalysis((int) $st->analyses($r1)[0]['id'], ['status' => 'running']);
+$check('queue: interrupted runs are failed', 1, $st->failInterrupted());
+$check('queue: interrupted run marked error', 'error', $st->run($r1)['status']);
+$check('queue: interrupted analyses marked error', ['error', 'error'], array_column($st->analyses($r1), 'status'));
+$check('queue: next queued is the second run', $r2, (int) $st->nextQueuedRun()['id']);
+array_map('unlink', glob($dir . '/*.*') ?: []);
+@rmdir($dir . '/reports');
+@rmdir($dir);
 
 echo $failures ? "\n$failures FAILED\n" : "\nAll tests passed\n";
 exit($failures ? 1 : 0);
