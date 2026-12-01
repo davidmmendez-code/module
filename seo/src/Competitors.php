@@ -56,10 +56,14 @@ class Competitors
         }
         $candidates = [];
         foreach ($rivals as $site => $profile) {
+            $brand = self::brandTokens($site, $profile, $main, array_diff_key($rivals, [$site => true]));
             $rank = 0;
             foreach ($profile as $g => $t) {
                 if (++$rank > 150) {
                     break;
+                }
+                if (array_intersect(explode(' ', $g), $brand)) {
+                    continue; // the competitor's own brand name is not a topic
                 }
                 // Only topics the competitor actually targets (title/H1), not passing mentions.
                 if ($t['in_title'] + $t['in_h1'] === 0) {
@@ -75,7 +79,7 @@ class Competitors
         $missing = $weak = $shared = [];
         foreach ($candidates as $g => $c) {
             $c['competitors'] = count($c['sites']);
-            $mine = $mainKeys[$g] ?? null;
+            $mine = $mainKeys[$g] ?? self::containing($g, $mainKeys);
             $c['main_score'] = $mine['score'] ?? 0;
             $c['main_url'] = $mine['top_url'] ?? null;
             $c['main_targeted'] = $mine && ($mine['in_title'] + $mine['in_h1']) > 0;
@@ -111,6 +115,44 @@ class Competitors
             'shared' => array_slice($shared, 0, $limit),
             'unique' => array_slice($unique, 0, $limit),
         ];
+    }
+
+    /** Best main-site term whose phrase contains $g ("coser" ⊂ "maquina de coser"). */
+    private static function containing(string $g, array $mainKeys): ?array
+    {
+        $best = null;
+        foreach ($mainKeys as $k => $t) {
+            if (str_contains(" $k ", " $g ") && (!$best || $t['score'] > $best['score'])) {
+                $best = $t;
+            }
+        }
+        return $best;
+    }
+
+    /**
+     * Words of a competitor's domain that only that competitor uses (its brand),
+     * e.g. "dioni" for maquinasdecoserdioni.com. Shared words like "coser" are kept.
+     */
+    private static function brandTokens(string $site, array $profile, array $main, array $others): array
+    {
+        $label = preg_replace('/[^a-z0-9]/', '', explode('.', preg_replace('/^www\./', '', $site))[0]);
+        $elsewhere = [];
+        foreach (array_merge([$main], array_values($others)) as $p) {
+            foreach (array_keys($p) as $k) {
+                foreach (explode(' ', $k) as $w) {
+                    $elsewhere[$w] = true;
+                }
+            }
+        }
+        $brand = [];
+        foreach (array_keys($profile) as $k) {
+            foreach (explode(' ', $k) as $w) {
+                if (mb_strlen($w) >= 4 && str_contains($label, $w) && !isset($elsewhere[$w])) {
+                    $brand[$w] = true;
+                }
+            }
+        }
+        return array_keys($brand);
     }
 
     private static function detectCms(array $crawl): string

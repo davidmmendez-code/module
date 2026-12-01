@@ -11,7 +11,7 @@ class Keywords
 
     private const STOP = 'a al algo algunas algunos ante antes aqui asi aun aunque bajo bien cada como con contra cual cuales cuando de del desde donde dos el ella ellas ellos en entre era eres es esa esas ese eso esos esta estas este esto estos fue fueron ha hace hacer han hasta hay la las le les lo los mas me mi mis mucho muy nada ni no nos nuestra nuestro nuestros nuestras o os otra otro otros para pero poco por porque que quien se sea segun ser si sin sobre solo son su sus tal tambien tan te tener tiene tienen todo todos tras tu tus un una uno unos unas usted ya y yo vez ver puede pueden cual mejor nuevo nueva nuevos nuevas aqui alli este esta '
         . 'the and for with you your our are from this that was were will can all not but have has more out about into its it of to in on at by an or be as is '
-        . 'inicio home menu carrito cesta cuenta login registro buscar busqueda envio envios gratis iva eur euros precio precios oferta ofertas comprar compra anadir ver leer mas pagina tienda online web politica privacidad cookies aviso legal contacto contactar telefono email condiciones devoluciones copyright derechos reservados categorias categoria productos producto blog articulos entradas siguiente anterior todos todas cantidad descripcion customer reviews review reviews valoraciones opiniones unidades disponible stock agotado sku referencia marca compartir whatsapp facebook instagram twitter pinterest youtube newsletter suscribete';
+        . 'inicio home menu carrito cesta cuenta login registro buscar busqueda envio envios gratis iva eur euros precio precios oferta ofertas comprar compra anadir ver leer mas pagina tienda online web politica privacidad cookies aviso legal contacto contactar telefono email condiciones devoluciones copyright derechos reservados categorias categoria productos producto blog articulos entradas siguiente anterior todos todas uso usos otra otras otro etc encuentra encontrar encuentras descubre oficial mejores innovacion calidad gama elegir actual original tipos modelos amplia amplio gran grandes grande variedad todo nuestra nuestras cantidad descripcion customer reviews review reviews valoraciones opiniones unidades disponible stock agotado sku referencia marca compartir whatsapp facebook instagram twitter pinterest youtube newsletter suscribete';
 
     private static ?array $stop = null;
 
@@ -20,6 +20,23 @@ class Keywords
         $s = mb_strtolower($s, 'UTF-8');
         $s = strtr($s, ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ü' => 'u', 'à' => 'a', 'è' => 'e', 'ò' => 'o', 'ï' => 'i', 'ç' => 'c']);
         return $s; // ñ is kept: it changes meaning (año/ano)
+    }
+
+    /**
+     * Matching key for a term: light Spanish singularisation per word, so
+     * "máquinas de coser" and "máquina de coser" count as the same topic.
+     */
+    public static function key(string $term): string
+    {
+        return implode(' ', array_map(function (string $w) {
+            if (mb_strlen($w) > 5 && preg_match('/[^aeiou]es$/u', $w) && !preg_match('/(ces|ses)$/u', $w)) {
+                return mb_substr($w, 0, -2); // industriales → industrial
+            }
+            if (mb_strlen($w) > 3 && str_ends_with($w, 's') && !str_ends_with($w, 'ss')) {
+                return mb_substr($w, 0, -1); // máquinas → máquina
+            }
+            return $w;
+        }, explode(' ', $term)));
     }
 
     /** @return string[] word tokens */
@@ -61,6 +78,7 @@ class Keywords
     public static function profile(array $pages): array
     {
         $terms = [];
+        $surface = [];
         foreach ($pages as $p) {
             if (!$p['is_html'] || $p['status'] !== 200 || $p['redirects'] || Auditor::isNoindex($p)) {
                 continue;
@@ -76,7 +94,12 @@ class Keywords
             $flags = [];
             foreach ($zones as $zone => $text) {
                 $grams = self::ngrams($text);
-                $counts = array_count_values($grams);
+                $counts = [];
+                foreach ($grams as $g) {
+                    $k = self::key($g);
+                    $counts[$k] = ($counts[$k] ?? 0) + 1;
+                    $surface[$k][$g] = ($surface[$k][$g] ?? 0) + 1;
+                }
                 foreach ($counts as $g => $c) {
                     // Body counts saturate: repeating a word 50 times is not 50× more relevant.
                     $w = self::WEIGHTS[$zone] * ($zone === 'body' ? min(3, log(1 + $c, 2)) : 1);
@@ -87,20 +110,26 @@ class Keywords
                     }
                 }
             }
-            foreach ($pageScore as $g => $s) {
+            foreach ($pageScore as $g => $sc) {
                 $t = &$terms[$g];
                 $t ??= ['term' => $g, 'score' => 0.0, 'pages' => 0, 'in_title' => 0, 'in_h1' => 0, 'top_url' => '', 'top' => 0];
-                $t['score'] += $s;
+                $t['score'] += $sc;
                 $t['pages']++;
                 $t['in_title'] += isset($flags[$g]['title']) ? 1 : 0;
                 $t['in_h1'] += isset($flags[$g]['h1']) ? 1 : 0;
-                if ($s > $t['top']) {
-                    $t['top'] = $s;
+                if ($sc > $t['top']) {
+                    $t['top'] = $sc;
                     $t['top_url'] = $p['url'];
                 }
                 unset($t);
             }
         }
+        // Show the most common written form of each key.
+        foreach ($terms as $k => &$t) {
+            arsort($surface[$k]);
+            $t['term'] = array_key_first($surface[$k]);
+        }
+        unset($t);
         $n = max(1, count($pages));
         foreach ($terms as $g => &$t) {
             // Boilerplate (menu/footer words on almost every page) is not a topic.

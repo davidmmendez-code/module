@@ -62,6 +62,10 @@ $check('og title', 'Máquinas Singer', $p['og']['og:title']);
 $check('ngrams skip stopword edges', ['maquinas', 'maquinas de coser', 'coser'], Keywords::ngrams('las máquinas de coser'));
 $check('ngrams skip repeated words', false, in_array('singer singer', Keywords::ngrams('singer singer'), true));
 
+$check('key singularises', 'maquina de coser', Keywords::key('maquinas de coser'));
+$check('key -es plural', 'industrial', Keywords::key('industriales'));
+$check('key keeps short words', 'dtf', Keywords::key('dtf'));
+
 // ---- Auditor (synthetic crawl) ----
 $page = fn(string $url, array $o = []) => $o + [
     'url' => $url, 'final_url' => $url, 'status' => 200, 'error' => null, 'redirects' => [], 'time_ms' => 100, 'bytes' => 1000,
@@ -111,6 +115,10 @@ $check('gap missing counts competitors', 2, $gap['missing'][0]['competitors']);
 $check('gap weak', ['bordadoras'], array_column($gap['weak'], 'term'));
 $check('gap shared', ['overlock'], array_column($gap['shared'], 'term'));
 $check('gap unique', ['reparacion'], array_column($gap['unique'], 'term'));
+$gap = Competitors::keywordGap($prof([$t('coser', 5)]), ['maquinasdioni.com' => $prof([$t('dioni', 90), $t('maquina', 40)]), 'r2.com' => $prof([$t('maquina', 10)])]);
+$check('gap ignores competitor brand', ['maquina'], array_column($gap['missing'], 'term'));
+$gap = Competitors::keywordGap($prof([$t('maquina de coser', 50)]), ['r.com' => $prof([$t('coser', 40), $t('bobina', 30)])]);
+$check('gap: word inside one of my phrases is not missing', ['bobina'], array_column($gap['missing'], 'term'));
 
 // ---- Crawler end to end against a local fixture site ----
 $docroot = sys_get_temp_dir() . '/seo-fixture-' . getmypid();
