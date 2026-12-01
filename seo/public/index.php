@@ -167,6 +167,7 @@ details.issue ul{margin:8px 0 0;padding-left:18px;max-height:280px;overflow:auto
 .empty-state{text-align:center;padding:48px 16px}
 .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.spacer{flex:1}
 .url{word-break:break-all}
+.cmp td:first-child{white-space:nowrap}
 @media (max-width:640px){header.top{padding:12px 16px}th,td{padding:6px}}
 </style>
 </head>
@@ -296,7 +297,7 @@ details.issue ul{margin:8px 0 0;padding-left:18px;max-height:280px;overflow:auto
                 ];
                 $sites = array_keys($comparison['metrics']); ?>
                 <h2>Comparativa</h2>
-                <div class="table-wrap"><table>
+                <div class="table-wrap"><table class="cmp">
                     <tr><th>Métrica</th><?php foreach ($sites as $s): ?><th class="num"><?= $h($s) ?><?= $s === $comparison['main'] ? ' ★' : '' ?></th><?php endforeach; ?></tr>
                     <?php foreach ($rows as $k => [$label, $higherBetter, $unit]):
                         $vals = array_map(fn($s) => $comparison['metrics'][$s][$k], $sites);
