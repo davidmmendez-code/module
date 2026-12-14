@@ -25,7 +25,7 @@ class Canal_Meta extends Module
     public function __construct()
     {
         $this->name = 'canal_meta';
-        $this->tab = 'analytics_stats';
+        $this->tab = 'others';
         $this->version = '1.0.0';
         $this->author = 'TBD';
         $this->need_instance = 0;
