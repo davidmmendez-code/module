@@ -71,22 +71,22 @@ class AttributionChannelClassifier
     private static function fromUtm(string $source, string $medium): string
     {
         if (in_array($medium, self::PAID_MEDIUMS, true)) {
-            if (str_contains($source, 'google')) {
+            if (self::contains($source, 'google')) {
                 return 'google_ads';
             }
-            if (str_contains($source, 'facebook') || str_contains($source, 'meta') || str_contains($source, 'instagram')) {
+            if (self::contains($source, 'facebook') || self::contains($source, 'meta') || self::contains($source, 'instagram')) {
                 return 'meta_ads';
             }
-            if (str_contains($source, 'tiktok')) {
+            if (self::contains($source, 'tiktok')) {
                 return 'tiktok_ads';
             }
-            if (str_contains($source, 'bing') || str_contains($source, 'microsoft')) {
+            if (self::contains($source, 'bing') || self::contains($source, 'microsoft')) {
                 return 'microsoft_ads';
             }
             return 'paid_other';
         }
 
-        if ($medium === 'email' || $medium === 'newsletter' || str_contains($source, 'email')) {
+        if ($medium === 'email' || $medium === 'newsletter' || self::contains($source, 'email')) {
             return 'email';
         }
         if ($medium === 'social' || $medium === 'social-network') {
@@ -111,6 +111,12 @@ class AttributionChannelClassifier
             'campaign' => substr($campaign, 0, 255),
             'referrer' => substr(self::hostAndPath($referrer), 0, 255),
         ];
+    }
+
+    /** Same as PHP 8's str_contains(), so the module also runs on PHP 7.4 (PrestaShop 1.7.8). */
+    private static function contains(string $haystack, string $needle): bool
+    {
+        return $needle === '' || strpos($haystack, $needle) !== false;
     }
 
     private static function clean(string $value): string
