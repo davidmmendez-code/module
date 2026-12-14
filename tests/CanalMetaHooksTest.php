@@ -95,7 +95,7 @@ $written = function (string $needle): bool {
     return false;
 };
 
-$module = new CanalMeta();
+$module = new Canal_Meta();
 $ctx = Context::getContext();
 
 Db::$fail = false; Db::$log = [];

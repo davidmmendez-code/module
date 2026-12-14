@@ -13,7 +13,7 @@ require_once __DIR__ . '/classes/MetaDetector.php';
 require_once __DIR__ . '/classes/MetaReport.php';
 require_once __DIR__ . '/classes/MetaDashboard.php';
 
-class CanalMeta extends Module
+class Canal_Meta extends Module
 {
     const COOKIE_SESSION = 'cm_sid';
     const COOKIE_SEEN = 'cm_seen';
