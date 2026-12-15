@@ -25,7 +25,7 @@ class MetaDashboard
         $html = '<style>' . self::css() . '</style><div class="cm">';
 
         // Header and quick ranges.
-        $html .= '<div class="cm-head"><div><h2 class="cm-title">Store Insights Plus</h2>'
+        $html .= '<div class="cm-head"><div><h2 class="cm-title">Insights</h2>'
             . '<div class="cm-sub">' . $h(self::fmt($r['from'])) . ' – ' . $h(self::fmt($r['to']))
             . ($campaign !== '' ? ' · Campaña: <strong>' . $h($campaign) . '</strong>' : '') . '</div></div><div class="cm-presets">';
         foreach (self::presets() as $label => [$pf, $pt]) {

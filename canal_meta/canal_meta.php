@@ -34,7 +34,7 @@ class Canal_Meta extends Module
 
         parent::__construct();
 
-        $this->displayName = 'Store Insights Plus';
+        $this->displayName = 'Insights';
         $this->description = 'Additional insights for your store.';
     }
 
@@ -76,7 +76,7 @@ class Canal_Meta extends Module
         try {
             $body = MetaDashboard::render($baseUrl, $from, $to, $campaign);
         } catch (Throwable $e) {
-            $body = '<div class="alert alert-danger"><strong>Store Insights Plus: error al cargar el panel.</strong><br>'
+            $body = '<div class="alert alert-danger"><strong>Insights: error al cargar el panel.</strong><br>'
                 . htmlspecialchars(get_class($e) . ': ' . $e->getMessage(), ENT_QUOTES, 'UTF-8') . '</div>';
         }
 
