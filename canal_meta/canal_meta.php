@@ -34,8 +34,8 @@ class Canal_Meta extends Module
 
         parent::__construct();
 
-        $this->displayName = 'Canal Meta';
-        $this->description = 'Mide pedidos e ingresos que llegan desde anuncios de Meta, con sus parámetros UTM.';
+        $this->displayName = 'Store Insights Plus';
+        $this->description = 'Additional insights for your store.';
     }
 
     public function install()
@@ -76,7 +76,7 @@ class Canal_Meta extends Module
         try {
             $body = MetaDashboard::render($baseUrl, $from, $to, $campaign);
         } catch (Throwable $e) {
-            $body = '<div class="alert alert-danger"><strong>Canal Meta: error al cargar el panel.</strong><br>'
+            $body = '<div class="alert alert-danger"><strong>Store Insights Plus: error al cargar el panel.</strong><br>'
                 . htmlspecialchars(get_class($e) . ': ' . $e->getMessage(), ENT_QUOTES, 'UTF-8') . '</div>';
         }
 
@@ -96,7 +96,7 @@ class Canal_Meta extends Module
             && $db->execute('TRUNCATE TABLE `' . $p . 'canal_meta_cart`');
 
         return $ok
-            ? '<div class="alert alert-success">Datos de Canal Meta borrados.</div>'
+            ? '<div class="alert alert-success">Datos borrados.</div>'
             : '<div class="alert alert-danger">No se pudieron borrar los datos. Revisa el log de PrestaShop.</div>';
     }
 
