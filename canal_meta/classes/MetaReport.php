@@ -163,7 +163,7 @@ class MetaReport
         [$s, $e] = self::bounds($from, $to);
 
         return $db->executeS(
-            "SELECT id_order, date_add, total_price, has_fbclid,
+            "SELECT id_order, date_add, total_price, has_fbclid, journey,
                     first_source, first_medium, first_campaign, first_content, first_term,
                     last_source, last_medium, last_campaign, last_content, last_term
              FROM {$p}canal_meta_order

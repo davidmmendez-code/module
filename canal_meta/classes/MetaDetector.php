@@ -39,6 +39,25 @@ class MetaDetector
         ];
     }
 
+    /**
+     * Channel label for a non-Meta visit, used only to show the journey (never stored in the database).
+     * Returns null when the visit has no recognisable source.
+     */
+    public static function channelOf(array $get, string $referrer): ?string
+    {
+        $source = self::clean($get['utm_source'] ?? '');
+        $medium = self::clean($get['utm_medium'] ?? '');
+        if (!empty($get['gclid']) || !empty($get['gbraid']) || !empty($get['wbraid'])
+            || ($source === 'google' && in_array($medium, ['cpc', 'ppc', 'paid', 'paidsearch'], true))) {
+            return 'google_ads';
+        }
+        $host = (string) parse_url($referrer, PHP_URL_HOST);
+        if ($host !== '' && preg_match('/(^|\.)(google|bing)\./', $host)) {
+            return 'search';
+        }
+        return null;
+    }
+
     public static function isMetaSource(string $source): bool
     {
         if (in_array($source, ['fb', 'meta', 'ig'], true)) {

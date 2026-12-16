@@ -26,7 +26,7 @@ class Canal_Meta extends Module
     {
         $this->name = 'canal_meta';
         $this->tab = 'others';
-        $this->version = '1.0.0';
+        $this->version = '1.1.0';
         $this->author = 'TBD';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.0', 'max' => '8.99.99'];
@@ -154,11 +154,19 @@ class Canal_Meta extends Module
             return;
         }
 
-        // Only Meta traffic is stored. Any other visit leaves no trace.
+        $referrer = isset($_SERVER['HTTP_REFERER']) ? (string) $_SERVER['HTTP_REFERER'] : '';
         $touch = MetaDetector::fromRequest($_GET);
         if ($touch === null) {
+            // Not Meta: only the channel label goes into the cookie, to show the journey. No database row.
+            $channel = MetaDetector::channelOf($_GET, $referrer);
+            if ($channel !== null) {
+                $this->storeTouch(['channel' => $channel, 'source' => '', 'medium' => '', 'campaign' => '',
+                    'content' => '', 'term' => '', 'fbclid' => 0]);
+                $cookie->write();
+            }
             return;
         }
+        $touch['channel'] = 'meta_ads';
 
         $now = time();
         $sid = (string) ($cookie->{self::COOKIE_SESSION} ?? '');
@@ -208,7 +216,8 @@ class Canal_Meta extends Module
         $list = $this->readTouches();
 
         $last = $list ? end($list) : null;
-        if ($last && $last['campaign'] === $touch['campaign'] && $last['content'] === $touch['content']) {
+        if ($last && ($last['channel'] ?? '') === ($touch['channel'] ?? '')
+            && $last['campaign'] === $touch['campaign'] && $last['content'] === $touch['content']) {
             return;
         }
 
@@ -243,9 +252,25 @@ class Canal_Meta extends Module
         if (!$touches && $sid !== '') {
             $touches = $this->touchesFromVisit($sid);
         }
-        if (!$touches) {
+        $hasMeta = false;
+        foreach ($touches as $t) {
+            if (($t['channel'] ?? 'meta_ads') === 'meta_ads') {
+                $hasMeta = true;
+            }
+        }
+        if (!$touches || !$hasMeta) {
             return; // not a Meta order: nothing is recorded
         }
+
+        // The journey: channels in order, without repeats, e.g. "google_ads > meta_ads".
+        $channels = [];
+        foreach ($touches as $t) {
+            $c = $t['channel'] ?? 'meta_ads';
+            if (!$channels || end($channels) !== $c) {
+                $channels[] = $c;
+            }
+        }
+        $journey = implode(' > ', $channels);
 
         $first = $touches[0];
         $last = end($touches);
@@ -271,6 +296,7 @@ class Canal_Meta extends Module
             'last_content' => pSQL($this->field($last, 'content')),
             'last_term' => pSQL($this->field($last, 'term')),
             'has_fbclid' => $hasFbclid,
+            'journey' => pSQL($journey),
             'total_price' => self::toDefaultCurrency($order),
             'date_add' => date('Y-m-d H:i:s'),
         ], false, true, Db::REPLACE);
@@ -287,7 +313,7 @@ class Canal_Meta extends Module
     private function touchesFromVisit(string $sid): array
     {
         $row = Db::getInstance()->getRow(
-            'SELECT source, medium, campaign, content, term, has_fbclid AS fbclid FROM ' . _DB_PREFIX_
+            'SELECT source, medium, campaign, content, term, has_fbclid AS fbclid, \'meta_ads\' AS channel FROM ' . _DB_PREFIX_
             . 'canal_meta_visit WHERE id_session = "' . pSQL($sid) . '"'
         );
         return $row ? [$row] : [];

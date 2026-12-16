@@ -109,14 +109,13 @@ class MetaDashboard
         }
         $html .= '<div class="cm-scroll"><table class="cm-table"><thead><tr>'
             . '<th>Pedido</th><th>Fecha</th><th class="r">Importe</th><th>Campaña</th><th>Anuncio</th><th>Término</th><th>Clic</th>'
-            . '<th>Primer clic</th>'
+            . '<th>Recorrido</th>'
             . '</tr></thead><tbody>';
         $orders = MetaReport::orders($r['from'], $r['to'], $campaign);
         if (!$orders) {
             $html .= '<tr><td colspan="8" class="cm-muted">No hay pedidos de Meta en este periodo.</td></tr>';
         }
         foreach ($orders as $o) {
-            $first = trim($o['first_source'] . ' / ' . $o['first_medium'], ' /');
             $html .= '<tr><td>#' . (int) $o['id_order'] . '</td>'
                 . '<td>' . $h($o['date_add']) . '</td>'
                 . '<td class="r">' . $money($o['total_price']) . '</td>'
@@ -124,12 +123,29 @@ class MetaDashboard
                 . '<td>' . ($o['last_content'] !== '' ? $h($o['last_content']) : '<span class="cm-muted">–</span>') . '</td>'
                 . '<td>' . ($o['last_term'] !== '' ? $h($o['last_term']) : '<span class="cm-muted">–</span>') . '</td>'
                 . '<td>' . ((int) $o['has_fbclid'] === 1 ? 'fbclid' : 'utm') . '</td>'
-                . '<td>' . ($first !== '' ? $h($first) : '<span class="cm-muted">–</span>') . ($o['first_campaign'] !== '' ? '<br><small class="cm-muted">' . $h($o['first_campaign']) . '</small>' : '') . '</td>'
+                . '<td>' . self::journeyLabel((string) $o['journey']) . '</td>'
                 . '</tr>';
         }
         $html .= '</tbody></table></div></div>';
 
         return $html . '</div>';
+    }
+
+    /** "google_ads > meta_ads" becomes "Google Ads › Meta Ads". */
+    private static function journeyLabel(string $journey): string
+    {
+        $names = [
+            'google_ads' => 'Google Ads',
+            'search' => 'Búsqueda de Google',
+            'meta_ads' => 'Meta Ads',
+        ];
+        if ($journey === '') {
+            return '<span class="cm-muted">–</span>';
+        }
+        $parts = array_map(function ($c) use ($names) {
+            return htmlspecialchars($names[$c] ?? $c, ENT_QUOTES, 'UTF-8');
+        }, explode(' > ', $journey));
+        return implode(' › ', $parts);
     }
 
     private static function kpi(string $label, string $value): string

@@ -33,6 +33,7 @@ return [
         `last_content` VARCHAR(80) NOT NULL DEFAULT \'\',
         `last_term` VARCHAR(80) NOT NULL DEFAULT \'\',
         `has_fbclid` TINYINT(1) NOT NULL DEFAULT 0,
+        `journey` VARCHAR(255) NOT NULL DEFAULT \'\',
         `total_price` DECIMAL(20,6) NOT NULL DEFAULT 0,
         `date_add` DATETIME NOT NULL,
         PRIMARY KEY (`id_order`),

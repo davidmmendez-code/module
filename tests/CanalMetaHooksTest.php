@@ -47,7 +47,8 @@ class Db
             throw new RuntimeException('Database unavailable (simulated)');
         }
     }
-    public function insert($t, $d, $n = false, $c = true, $type = 0, $p = true) { $this->hit($t); return true; }
+    public static $inserted = [];
+    public function insert($t, $d, $n = false, $c = true, $type = 0, $p = true) { self::$inserted[$t] = $d; $this->hit($t); return true; }
     public function update($t, $d, $w = '', $l = 0, $n = false, $c = false) { $this->hit($t); return true; }
     public function execute($q) { $this->hit($q); return true; }
     public function getValue($q) { $this->hit($q); return false; }
@@ -144,6 +145,17 @@ $check('non-Meta order: not recorded', !in_array('canal_meta_order', Db::$log, t
 
 Db::$fail = true;
 $check('order, DB down: no exception reaches checkout', $run(fn() => $module->hookActionValidateOrder(['order' => new Order()])));
+
+// 12. Journey: Google Ads click, then a Meta click, then the order.
+Db::$fail = false; Db::$log = []; Db::$inserted = [];
+$ctx->cookie = new FakeCookie();
+$visit(['gclid' => 'abc']);
+$module->hookDisplayHeader([]);
+$_GET = ['utm_source' => 'facebook', 'utm_medium' => 'cpc', 'utm_campaign' => 'retargeting'];
+$module->hookDisplayHeader([]);
+$module->hookActionValidateOrder(['order' => new Order()]);
+$row = Db::$inserted['canal_meta_order'] ?? [];
+$check('journey stored as google_ads > meta_ads', ($row['journey'] ?? '') === 'google_ads > meta_ads');
 
 echo $failures === 0 ? "\nAll tests passed.\n" : "\n$failures test(s) failed.\n";
 exit($failures === 0 ? 0 : 1);
