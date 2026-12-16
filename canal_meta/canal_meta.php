@@ -281,7 +281,7 @@ class Canal_Meta extends Module
             }
         }
 
-        Db::getInstance()->insert('canal_meta_order', [
+        $data = [
             'id_order' => (int) $order->id,
             'id_customer' => (int) $order->id_customer,
             'id_session' => pSQL($sid),
@@ -299,7 +299,12 @@ class Canal_Meta extends Module
             'journey' => pSQL($journey),
             'total_price' => self::toDefaultCurrency($order),
             'date_add' => date('Y-m-d H:i:s'),
-        ], false, true, Db::REPLACE);
+];
+        // If the journey column does not exist yet (module replaced but not updated), save the order without it.
+        if (!Db::getInstance()->insert('canal_meta_order', $data, false, true, Db::REPLACE)) {
+            unset($data['journey']);
+            Db::getInstance()->insert('canal_meta_order', $data, false, true, Db::REPLACE);
+        }
 
         if ($sid !== '') {
             Db::getInstance()->update(
