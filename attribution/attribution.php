@@ -127,19 +127,19 @@ class Attribution extends Module
             : '<div class="alert alert-danger">No se pudieron borrar los datos. Revisa el log de PrestaShop.</div>';
     }
 
-    /** Danger zone at the bottom of the configure page. */
+    /** Reset option, folded away at the bottom of the page so it is not prominent. */
     private function dangerZone(): string
     {
         $action = htmlspecialchars($this->context->link->getAdminLink('AdminModules', true, [], ['configure' => $this->name]), ENT_QUOTES, 'UTF-8');
 
-        return '<div class="panel"><div class="panel-heading">Zona de peligro</div>'
-            . '<form method="post" action="' . $action . '" style="padding:10px">'
-            . '<p>Borra <strong>todas</strong> las visitas y pedidos registrados por el módulo. No se puede deshacer. '
+        return '<details style="margin-top:24px"><summary style="cursor:pointer;color:#6b7280;font-size:12px">Opciones avanzadas</summary>'
+            . '<form method="post" action="' . $action . '" style="padding:12px 0">'
+            . '<p style="font-size:12px;color:#6b7280">Borra todas las visitas y pedidos registrados por el módulo. No se puede deshacer. '
             . 'Desinstalar el módulo no borra los datos.</p>'
             . '<input type="hidden" name="purge_data" value="1">'
-            . '<label>Escribe BORRAR para confirmar&nbsp;<input type="text" name="confirm_text" autocomplete="off"></label> '
-            . '<button type="submit" class="btn btn-danger">Borrar todos los datos</button>'
-            . '</form></div>';
+            . '<label style="font-weight:normal">Escribe BORRAR para confirmar&nbsp;<input type="text" name="confirm_text" autocomplete="off"></label> '
+            . '<button type="submit" class="btn btn-default btn-sm">Borrar todos los datos</button>'
+            . '</form></details>';
     }
 
     /** Removes the Stats menu entry created by v0.2.0 (kept so uninstall cleans it up). */
