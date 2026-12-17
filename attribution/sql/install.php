@@ -30,6 +30,7 @@ return [
         `last_medium` VARCHAR(255) NOT NULL DEFAULT \'\',
         `last_campaign` VARCHAR(255) NOT NULL DEFAULT \'\',
         `touchpoints` TEXT NULL,
+        `valid` TINYINT(1) NOT NULL DEFAULT 1,
         `total_price` DECIMAL(20,6) NOT NULL DEFAULT 0,
         `date_add` DATETIME NOT NULL,
         PRIMARY KEY (`id_order`),

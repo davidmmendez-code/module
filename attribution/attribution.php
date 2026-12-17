@@ -12,6 +12,7 @@ require_once __DIR__ . '/classes/AttributionChannelClassifier.php';
 require_once __DIR__ . '/classes/AttributionReport.php';
 require_once __DIR__ . '/classes/AttributionDashboardData.php';
 require_once __DIR__ . '/classes/AttributionDashboard.php';
+require_once __DIR__ . '/classes/AttributionOrderRules.php';
 
 class Attribution extends Module
 {
@@ -27,7 +28,7 @@ class Attribution extends Module
     {
         $this->name = 'attribution';
         $this->tab = 'analytics_stats';
-        $this->version = '0.2.6';
+        $this->version = '0.3.0';
         $this->author = 'TBD';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.0', 'max' => '8.99.99'];
@@ -44,7 +45,8 @@ class Attribution extends Module
         return parent::install()
             && $this->runSql(__DIR__ . '/sql/install.php')
             && $this->registerHook('displayHeader')
-            && $this->registerHook('actionValidateOrder');
+            && $this->registerHook('actionValidateOrder')
+            && $this->registerHook('actionOrderStatusPostUpdate');
     }
 
     /**
@@ -235,7 +237,7 @@ class Attribution extends Module
         $first = $touchpoints[0] ?? null;
         $last = $touchpoints ? end($touchpoints) : null;
 
-        Db::getInstance()->insert('attribution_order', [
+        $data = [
             'id_order' => (int) $order->id,
             'id_customer' => (int) $order->id_customer,
             'id_session' => pSQL($sid),
@@ -249,8 +251,14 @@ class Attribution extends Module
             'last_campaign' => pSQL($last['campaign'] ?? ''),
             'touchpoints' => pSQL(json_encode($touchpoints), true),
             'total_price' => self::toDefaultCurrency($order),
+            'valid' => self::isOrderCountable($order) ? 1 : 0,
             'date_add' => date('Y-m-d H:i:s'),
-        ], false, true, Db::REPLACE);
+];
+        // If the valid column does not exist yet (module replaced but not updated), save without it.
+        if (!Db::getInstance()->insert('attribution_order', $data, false, true, Db::REPLACE)) {
+            unset($data['valid']);
+            Db::getInstance()->insert('attribution_order', $data, false, true, Db::REPLACE);
+        }
 
         if ($sid !== '') {
             // Only the first order of a visit is linked to that visit.
@@ -300,6 +308,51 @@ class Attribution extends Module
         $rate = (float) $order->conversion_rate;
         $amount = (float) $order->total_paid_tax_incl;
         return $rate > 0 ? round($amount / $rate, 6) : $amount;
+    }
+
+    /** Order states that count as sales (paid, preparing, shipped, delivered). */
+    private static function countableStates(): array
+    {
+        return array_map('intval', [
+            Configuration::get('PS_OS_PAYMENT'),
+            Configuration::get('PS_OS_PREPARATION'),
+            Configuration::get('PS_OS_SHIPPING'),
+            Configuration::get('PS_OS_DELIVERED'),
+        ]);
+    }
+
+    private static function isOrderCountable(Order $order): bool
+    {
+        $customer = new Customer((int) $order->id_customer);
+        return AttributionOrderRules::isCountable(
+            (int) $order->current_state,
+            self::countableStates(),
+            (string) $customer->firstname,
+            (string) $customer->lastname
+        );
+    }
+
+    /** Keeps the "countable" mark in sync when the order changes state (paid, shipped, cancelled, refunded). */
+    public function hookActionOrderStatusPostUpdate($params)
+    {
+        try {
+            $idOrder = (int) ($params['id_order'] ?? 0);
+            $newState = $params['newOrderStatus'] ?? null;
+            if ($idOrder <= 0 || !$newState) {
+                return;
+            }
+            $order = new Order($idOrder);
+            $customer = new Customer((int) $order->id_customer);
+            $valid = AttributionOrderRules::isCountable(
+                (int) $newState->id,
+                self::countableStates(),
+                (string) $customer->firstname,
+                (string) $customer->lastname
+            ) ? 1 : 0;
+            Db::getInstance()->update('attribution_order', ['valid' => $valid], 'id_order = ' . $idOrder);
+        } catch (Throwable $e) {
+            error_log('Attribution actionOrderStatusPostUpdate: ' . $e->getMessage());
+        }
     }
 
     private function createSession(string $sid, ?array $touch, string $referrer): void

@@ -29,6 +29,22 @@ class Order
     public $total_paid_tax_incl = 50.0;
     public $conversion_rate = 1.0;
     public $id_cart = 0;
+    public $current_state = 2;
+}
+
+class Configuration
+{
+    public static function get($k)
+    {
+        return ['PS_OS_PAYMENT' => 2, 'PS_OS_PREPARATION' => 3, 'PS_OS_SHIPPING' => 4, 'PS_OS_DELIVERED' => 5][$k] ?? 0;
+    }
+}
+
+class Customer
+{
+    public $firstname = 'Ana';
+    public $lastname = 'Pérez';
+    public function __construct($id = 0) {}
 }
 
 class Tools
@@ -151,8 +167,9 @@ $check('bot visit: no database work', Db::$calls === 0);
 Db::$fail = false; Db::$calls = 0;
 $visit(['utm_source' => 'google', 'utm_medium' => 'cpc']);
 $module->hookDisplayHeader([]);
+Db::$log = [];
 $check('order, DB up: no exception', $run(fn() => $module->hookActionValidateOrder(['order' => new Order()])));
-$check('order, DB up: data written', Db::$calls > 0);
+$check('order, DB up: order row written', in_array('attribution_order', Db::$log, true));
 
 // 6. Order, database down: the order must not fail because of attribution.
 Db::$fail = true; Db::$calls = 0;

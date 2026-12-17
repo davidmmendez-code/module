@@ -30,7 +30,7 @@ class AttributionReport
                     SUM(o.total_price) AS revenue
              FROM {$p}attribution_order o
              LEFT JOIN {$p}attribution_session s ON s.id_session = o.id_session
-             WHERE o.date_add BETWEEN '$start' AND '$end'
+             WHERE o.valid = 1 AND o.date_add BETWEEN '$start' AND '$end'
              GROUP BY channel"
         ) ?: [];
 
@@ -84,7 +84,7 @@ class AttributionReport
                     o.last_channel, o.last_campaign
              FROM {$p}attribution_order o
              LEFT JOIN {$p}attribution_session s ON s.id_session = o.id_session
-             WHERE o.date_add BETWEEN '$start' AND '$end'
+             WHERE o.valid = 1 AND o.date_add BETWEEN '$start' AND '$end'
              ORDER BY o.date_add DESC
              LIMIT " . (int) $limit
         ) ?: [];

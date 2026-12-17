@@ -122,7 +122,7 @@ class AttributionDashboardData
         );
         $row = $db->getRow(
             "SELECT COUNT(*) AS orders, COALESCE(SUM(total_price), 0) AS revenue
-             FROM {$p}attribution_order WHERE date_add BETWEEN '$start' AND '$end'"
+             FROM {$p}attribution_order WHERE valid = 1 AND date_add BETWEEN '$start' AND '$end'"
         ) ?: [];
         $orders = (int) ($row['orders'] ?? 0);
         $revenue = (float) ($row['revenue'] ?? 0);
@@ -149,7 +149,7 @@ class AttributionDashboardData
                     COUNT(o.id_order) AS orders,
                     COALESCE(SUM(o.total_price), 0) AS revenue
              FROM {$p}attribution_session s
-             LEFT JOIN {$p}attribution_order o ON o.id_session = s.id_session
+             LEFT JOIN {$p}attribution_order o ON o.id_session = s.id_session AND o.valid = 1
              WHERE s.date_add BETWEEN '$start' AND '$end'
              GROUP BY s.channel, s.source, s.medium, s.campaign
              ORDER BY revenue DESC, sessions DESC
@@ -177,7 +177,7 @@ class AttributionDashboardData
         $rows = $db->executeS(
             "SELECT DATE(date_add) AS day, COUNT(*) AS orders, SUM(total_price) AS revenue
              FROM {$p}attribution_order
-             WHERE date_add BETWEEN '$start' AND '$end'
+             WHERE valid = 1 AND date_add BETWEEN '$start' AND '$end'
              GROUP BY DATE(date_add)"
         ) ?: [];
 
@@ -207,7 +207,7 @@ class AttributionDashboardData
         $p = _DB_PREFIX_;
         [$start, $end] = self::bounds($from, $to);
 
-        $where = "o.date_add BETWEEN '$start' AND '$end'";
+        $where = "o.valid = 1 AND o.date_add BETWEEN '$start' AND '$end'";
         if ($channel !== '') {
             $where .= " AND COALESCE(s.channel, 'sin_sesion') = '" . pSQL($channel) . "'";
         }
@@ -236,7 +236,7 @@ class AttributionDashboardData
             "SELECT COUNT(o.id_order)
              FROM {$p}attribution_order o
              INNER JOIN {$p}attribution_session s ON s.id_session = o.id_session
-             WHERE o.date_add BETWEEN '$start' AND '$end'"
+             WHERE o.valid = 1 AND o.date_add BETWEEN '$start' AND '$end'"
         );
     }
 
@@ -303,7 +303,7 @@ class AttributionDashboardData
                     (SELECT COUNT(*) FROM {$p}orders x
                      WHERE x.id_customer = o.id_customer AND x.id_order < o.id_order) AS prior_orders
              FROM {$p}attribution_order o
-             WHERE o.date_add BETWEEN '$start' AND '$end'"
+             WHERE o.valid = 1 AND o.date_add BETWEEN '$start' AND '$end'"
         ) ?: [];
 
         $out = [];
