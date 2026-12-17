@@ -75,6 +75,9 @@ class Attribution extends Module
      */
     public function getContent()
     {
+        // Make sure the schema is up to date even if the module was replaced but not updated.
+        $this->ensureValidColumn();
+
         $notice = Tools::isSubmit('purge_data') ? $this->purgeData() : '';
 
         return $notice . $this->renderConfigure() . $this->dangerZone();
@@ -95,6 +98,16 @@ class Attribution extends Module
                 . htmlspecialchars(get_class($e) . ': ' . $e->getMessage(), ENT_QUOTES, 'UTF-8')
                 . '<br><small>' . htmlspecialchars(basename($e->getFile()) . ':' . $e->getLine(), ENT_QUOTES, 'UTF-8')
                 . '</small></div>';
+        }
+    }
+
+    /** Adds the "valid" column (version 0.3.0) when it is missing. Idempotent: no data is removed. */
+    private function ensureValidColumn(): void
+    {
+        $db = Db::getInstance();
+        if (!$db->executeS('SHOW COLUMNS FROM `' . _DB_PREFIX_ . 'attribution_order` LIKE \'valid\'')) {
+            require_once __DIR__ . '/upgrade/upgrade-0.3.0.php';
+            upgrade_module_0_3_0($this);
         }
     }
 
