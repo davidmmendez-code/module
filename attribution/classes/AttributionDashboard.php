@@ -76,6 +76,25 @@ class AttributionDashboard
             . self::kpi('Ticket medio', $money($cur['avg_order']), self::delta($cur['avg_order'], $prev['avg_order']), 'vs. periodo anterior')
             . '</div>';
 
+        // Control against the shop's own countable orders.
+        $rec = AttributionDashboardData::reconciliation($r['from'], $r['to']);
+        $html .= '<div class="ad-card"><h3>Control con la tienda</h3>'
+            . '<p class="ad-muted ad-small">Pedidos contables de la tienda (pagados, en preparación, enviados o entregados, sin pruebas) '
+            . 'frente a los que tiene registrados este módulo.</p>'
+            . '<div class="ad-grid">'
+            . self::kpi('En la tienda', (string) $rec['store_orders'] . ' · ' . $money($rec['store_revenue']), '', '')
+            . self::kpi('Registrados', (string) $rec['registered'], '', '')
+            . self::kpi('Sin registrar', (string) count($rec['missing']), '', '')
+            . '</div>';
+        if ($rec['missing']) {
+            $html .= '<div class="ad-scroll"><table class="ad-table"><thead><tr><th>Pedido</th><th>Fecha</th><th class="r">Importe</th></tr></thead><tbody>';
+            foreach ($rec['missing'] as $m) {
+                $html .= '<tr><td>#' . (int) $m['id'] . '</td><td>' . $h($m['date']) . '</td><td class="r">' . $money($m['total']) . '</td></tr>';
+            }
+            $html .= '</tbody></table></div>';
+        }
+        $html .= '</div>';
+
         // Data quality strip.
         $linkedPct = $d['quality']['orders'] > 0 ? $d['quality']['linked_orders'] / $d['quality']['orders'] * 100 : null;
         $html .= '<div class="ad-quality">'

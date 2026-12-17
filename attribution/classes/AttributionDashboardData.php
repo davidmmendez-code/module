@@ -320,6 +320,64 @@ class AttributionDashboardData
         return $out;
     }
 
+    /** Order states that count as sales, read from the shop configuration. */
+    private static function countableStates(): array
+    {
+        return array_map('intval', [
+            Configuration::get('PS_OS_PAYMENT'),
+            Configuration::get('PS_OS_PREPARATION'),
+            Configuration::get('PS_OS_SHIPPING'),
+            Configuration::get('PS_OS_DELIVERED'),
+        ]);
+    }
+
+    /**
+     * Compares the shop's countable orders with the ones this module has recorded.
+     * Read-only. Lists the countable shop orders that the module has not recorded.
+     */
+    public static function reconciliation(string $from, string $to): array
+    {
+        $db = Db::getInstance();
+        $p = _DB_PREFIX_;
+        [$start, $end] = self::bounds($from, $to);
+        $states = self::countableStates();
+
+        $rows = $db->executeS(
+            "SELECT o.id_order, o.date_add, o.current_state, o.total_paid_tax_incl AS total, o.conversion_rate,
+                    c.firstname, c.lastname, (a.id_order IS NOT NULL) AS registered
+             FROM {$p}orders o
+             LEFT JOIN {$p}customer c ON c.id_customer = o.id_customer
+             LEFT JOIN {$p}attribution_order a ON a.id_order = o.id_order
+             WHERE o.date_add BETWEEN '$start' AND '$end'"
+        ) ?: [];
+
+        $storeOrders = 0;
+        $storeRevenue = 0.0;
+        $registered = 0;
+        $missing = [];
+        foreach ($rows as $r) {
+            if (!AttributionOrderRules::isCountable((int) $r['current_state'], $states, (string) $r['firstname'], (string) $r['lastname'])) {
+                continue;
+            }
+            $rate = (float) $r['conversion_rate'];
+            $amount = $rate > 0 ? (float) $r['total'] / $rate : (float) $r['total'];
+            $storeOrders++;
+            $storeRevenue += $amount;
+            if ((int) $r['registered'] === 1) {
+                $registered++;
+            } else {
+                $missing[] = ['id' => (int) $r['id_order'], 'date' => $r['date_add'], 'total' => $amount];
+            }
+        }
+
+        return [
+            'store_orders' => $storeOrders,
+            'store_revenue' => $storeRevenue,
+            'registered' => $registered,
+            'missing' => $missing,
+        ];
+    }
+
     private static function bounds(string $from, string $to): array
     {
         return [$from . ' 00:00:00', $to . ' 23:59:59'];
