@@ -1,5 +1,7 @@
 # PrestaShop Attribution
 
+> Este repositorio también incluye [`seo/`](seo/README.md): analizador SEO propio y de la competencia (app web independiente).
+
 Módulo para medir de qué canal llegan visitas y pedidos (campañas de pago, orgánico, social, email, directo…).
 
 ## Qué hace (v0.2.0, PrestaShop 8.x)
