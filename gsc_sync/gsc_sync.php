@@ -1,7 +1,8 @@
 <?php
 /**
  * Search Console Sync – keeps Google Search Console informed: serves a sitemap with a reliable
- * lastmod and resubmits it whenever products, categories or pages change.
+ * lastmod and resubmits it whenever products, categories or pages change. It also audits the shop's SEO
+ * (content, technical, structured data) with prioritised recommendations, and adds missing structured data.
  * Targets PrestaShop 1.7.x (PHP 7.4) and 8.x.
  */
 
@@ -12,6 +13,10 @@ if (!defined('_PS_VERSION_')) {
 require_once __DIR__ . '/classes/GscClient.php';
 require_once __DIR__ . '/classes/GscSecret.php';
 require_once __DIR__ . '/classes/SitemapBuilder.php';
+require_once __DIR__ . '/classes/SeoAuditor.php';
+require_once __DIR__ . '/classes/SeoReportView.php';
+require_once __DIR__ . '/classes/StructuredData.php';
+require_once __DIR__ . '/classes/StoreHours.php';
 
 class Gsc_Sync extends Module
 {
@@ -20,13 +25,13 @@ class Gsc_Sync extends Module
         'actionObjectCategoryAddAfter', 'actionObjectCategoryUpdateAfter',
         'actionObjectCmsAddAfter', 'actionObjectCmsUpdateAfter',
     ];
-    const CONFIG = ['GSC_SITE_URL', 'GSC_SITEMAP_URL', 'GSC_SA_JSON', 'GSC_MIN_INTERVAL', 'GSC_LAST_SITEMAP'];
+    const CONFIG = ['GSC_SITE_URL', 'GSC_SITEMAP_URL', 'GSC_SA_JSON', 'GSC_MIN_INTERVAL', 'GSC_LAST_SITEMAP', 'GSC_SD_AUTO', 'GSC_SCAN'];
 
     public function __construct()
     {
         $this->name = 'gsc_sync';
         $this->tab = 'seo';
-        $this->version = '1.0.0';
+        $this->version = '1.1.0';
         $this->author = 'TBD';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.0', 'max' => '8.99.99'];
@@ -35,7 +40,7 @@ class Gsc_Sync extends Module
         parent::__construct();
 
         $this->displayName = 'Search Console Sync';
-        $this->description = 'Keeps Google Search Console informed when products, categories or pages change.';
+        $this->description = 'Keeps Google Search Console informed and audits the shop SEO with recommendations.';
     }
 
     public function install()
@@ -44,8 +49,9 @@ class Gsc_Sync extends Module
         foreach (self::HOOKS as $hook) {
             $ok = $ok && $this->registerHook($hook);
         }
-        return $ok && $this->runSql(__DIR__ . '/sql/install.php')
-            && Configuration::updateValue('GSC_MIN_INTERVAL', 60);
+        return $ok && $this->registerHook('displayHeader') && $this->runSql(__DIR__ . '/sql/install.php')
+            && Configuration::updateValue('GSC_MIN_INTERVAL', 60)
+            && Configuration::updateValue('GSC_SD_AUTO', 1);
     }
 
     /** Keeps the log table; removes only the settings (and with them the stored key). */
@@ -78,9 +84,11 @@ class Gsc_Sync extends Module
             $notice = $this->sendNow();
         } elseif (Tools::isSubmit('test_gsc')) {
             $notice = $this->testConnection();
+        } elseif (Tools::isSubmit('run_audit')) {
+            $notice = $this->runAudit();
         }
         $baseUrl = $this->context->link->getAdminLink('AdminModules', true, [], ['configure' => $this->name]);
-        return $notice . $this->settingsForm($baseUrl) . $this->logTable();
+        return $notice . $this->auditPanel($baseUrl) . $this->settingsForm($baseUrl) . $this->logTable();
     }
 
     private function saveSettings(): string
@@ -128,6 +136,192 @@ class Gsc_Sync extends Module
                 . '». Para enviar sitemaps hace falta ser propietario.</div>';
         }
         return '<div class="alert alert-success">Conexión correcta: la cuenta es propietaria de ' . $this->h($site) . '.</div>';
+    }
+
+    // ---- SEO audit -----------------------------------------------------------
+
+    private function runAudit(): string
+    {
+        Configuration::updateValue('GSC_SD_AUTO', Tools::getValue('sd_auto') ? 1 : 0);
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(180);
+        }
+        try {
+            $report = (new SeoAuditor($this->context))->run();
+            Db::getInstance()->execute('REPLACE INTO `' . _DB_PREFIX_ . "gsc_sync_report` (id_report, data) VALUES (1, '"
+                . pSQL(json_encode($report, JSON_UNESCAPED_UNICODE), true) . "')");
+            return '<div class="alert alert-success">Análisis completado.</div>';
+        } catch (Throwable $e) {
+            return '<div class="alert alert-danger">No se pudo completar el análisis: ' . $this->h($e->getMessage()) . '</div>';
+        }
+    }
+
+    private function lastReport(): ?array
+    {
+        $raw = Db::getInstance()->getValue('SELECT data FROM `' . _DB_PREFIX_ . 'gsc_sync_report` WHERE id_report = 1');
+        $data = $raw ? json_decode($raw, true) : null;
+        return is_array($data) ? $data : null;
+    }
+
+    private function auditPanel(string $action): string
+    {
+        return '<div class="panel"><h3>Auditoría SEO</h3>'
+            . '<form method="post" action="' . $this->h($action) . '">'
+            . '<div class="checkbox"><label><input type="checkbox" name="sd_auto" value="1"' . (Configuration::get('GSC_SD_AUTO') ? ' checked' : '') . '> '
+            . 'Añadir automáticamente los datos estructurados y etiquetas Open Graph que falten '
+            . '<span class="text-muted">(solo los que el análisis no encuentre ya en el tema, para no duplicarlos)</span></label></div>'
+            . '<button class="btn btn-primary" type="submit" name="run_audit" value="1">Analizar ahora</button> '
+            . '<span class="text-muted">Revisa el catálogo y abre unas pocas páginas de la tienda. Vuelve a analizar si cambias de tema.</span>'
+            . '</form><hr>' . SeoReportView::render($this->lastReport()) . '</div>';
+    }
+
+    // ---- Structured data & Open Graph (only what the audit found missing) ----
+
+    private function currentKind(): string
+    {
+        $map = ['index' => 'home', 'product' => 'product', 'category' => 'category', 'cms' => 'cms', 'contact' => 'contact'];
+        $page = (string) ($this->context->controller->php_self ?? '');
+        return $map[$page] ?? '';
+    }
+
+    public function hookDisplayHeader($params)
+    {
+        // Markup must never break the storefront page.
+        try {
+            return $this->headMarkup();
+        } catch (Throwable $e) {
+            error_log('Search Console Sync displayHeader: ' . $e->getMessage());
+            return '';
+        }
+    }
+
+    private function headMarkup(): string
+    {
+        if (!Configuration::get('GSC_SD_AUTO') || Tools::getValue('gsc_scan')) {
+            return '';
+        }
+        $scan = json_decode((string) Configuration::get('GSC_SCAN'), true);
+        $kind = $this->currentKind();
+        if (!is_array($scan) || $kind === '' || !isset($scan[$kind])) {
+            return ''; // no audit yet, or this kind of page was not analysed: add nothing
+        }
+        $has = function (string $t) use ($scan, $kind) { return in_array($t, $scan[$kind]['types'], true); };
+        $ctx = $this->context;
+        $link = $ctx->link;
+        $lang = (int) $ctx->language->id;
+        $name = (string) Configuration::get('PS_SHOP_NAME');
+        $base = $link->getBaseLink();
+        $out = [];
+        $og = ['og:site_name' => $name, 'og:type' => 'website'];
+        $page = method_exists($ctx->controller, 'getTemplateVarPage') ? $ctx->controller->getTemplateVarPage() : [];
+        $og['og:title'] = (string) ($page['meta']['title'] ?? '');
+        $og['og:description'] = (string) ($page['meta']['description'] ?? '');
+        $og['og:url'] = Tools::getShopProtocol() . ($_SERVER['HTTP_HOST'] ?? '') . strtok((string) ($_SERVER['REQUEST_URI'] ?? '/'), '?');
+        $logo = Configuration::get('PS_LOGO') ? $link->getMediaLink(_PS_IMG_ . Configuration::get('PS_LOGO')) : null;
+        $og['og:image'] = (string) $logo;
+
+        if ($kind === 'home') {
+            if (!$has('Organization')) {
+                $out[] = StructuredData::script(StructuredData::organization($name, $base, $logo));
+            }
+            if (!$has('WebSite')) {
+                $out[] = StructuredData::script(StructuredData::website($name, $base));
+            }
+            if (!empty($scan['_local_missing'])) {
+                foreach ($this->storeData($lang) as $store) {
+                    $out[] = StructuredData::script(StructuredData::localBusiness($store));
+                }
+            }
+        } elseif ($kind === 'product') {
+            $product = $this->productData((int) Tools::getValue('id_product'), $lang);
+            if ($product) {
+                $og['og:type'] = 'product';
+                $og['og:image'] = $product['image'] ?: $og['og:image'];
+                $og['product:price:amount'] = number_format($product['price'], 2, '.', '');
+                $og['product:price:currency'] = $product['currency'];
+                if (!$has('Product')) {
+                    $out[] = StructuredData::script(StructuredData::product($product));
+                }
+                if (!$has('BreadcrumbList')) {
+                    $out[] = StructuredData::script(StructuredData::breadcrumb($this->trail($product['id_category'], $lang, [$product['name'], $product['url']])));
+                }
+            }
+        } elseif ($kind === 'category' && !$has('BreadcrumbList')) {
+            $id = (int) Tools::getValue('id_category');
+            if ($id) {
+                $out[] = StructuredData::script(StructuredData::breadcrumb($this->trail($id, $lang, null)));
+            }
+        }
+        $out[] = StructuredData::openGraph($og, $scan[$kind]['og']);
+        return implode("\n", array_filter($out)) . "\n";
+    }
+
+    /** Home › parent categories › (current page), from real category data. */
+    private function trail(int $idCategory, int $lang, ?array $last): array
+    {
+        $link = $this->context->link;
+        $root = (int) Configuration::get('PS_ROOT_CATEGORY');
+        $home = (int) Configuration::get('PS_HOME_CATEGORY');
+        $items = [['Inicio', $link->getBaseLink()]];
+        $cat = new Category($idCategory, $lang);
+        $parents = array_reverse($cat->getParentsCategories($lang));
+        foreach ($parents as $c) {
+            if ((int) $c['id_category'] === $root || (int) $c['id_category'] === $home) {
+                continue;
+            }
+            $items[] = [(string) $c['name'], $link->getCategoryLink((int) $c['id_category'], null, $lang)];
+        }
+        if ($last) {
+            $items[] = $last;
+        }
+        return $items;
+    }
+
+    private function productData(int $id, int $lang): ?array
+    {
+        $prod = new Product($id, false, $lang);
+        if (!Validate::isLoadedObject($prod) || !$prod->active) {
+            return null;
+        }
+        $link = $this->context->link;
+        $image = '';
+        $cover = Product::getCover($id);
+        if ($cover) {
+            $type = method_exists('ImageType', 'getFormattedName') ? ImageType::getFormattedName('large') : 'large_default';
+            $image = $link->getImageLink((string) $prod->link_rewrite, $id . '-' . $cover['id_image'], $type);
+        }
+        $inStock = StockAvailable::getQuantityAvailableByProduct($id) > 0 || StockAvailable::outOfStock($id) == 1
+            || (StockAvailable::outOfStock($id) == 2 && (bool) Configuration::get('PS_ORDER_OUT_OF_STOCK'));
+        return [
+            'id_category' => (int) $prod->id_category_default,
+            'name' => (string) $prod->name, 'url' => $link->getProductLink($prod, null, null, null, $lang),
+            'image' => $image, 'description' => mb_substr(ContentRules::text((string) ($prod->description_short ?: $prod->description)), 0, 300),
+            'sku' => (string) $prod->reference, 'ean13' => (string) $prod->ean13,
+            'brand' => $prod->id_manufacturer ? (string) Manufacturer::getNameById((int) $prod->id_manufacturer) : '',
+            'price' => (float) Product::getPriceStatic($id, true, null, 2), 'currency' => $this->context->currency->iso_code,
+            'in_stock' => $inStock,
+        ];
+    }
+
+    /** Active physical stores. Store name/address live in store_lang on recent versions and in store on old ones. */
+    private function storeData(int $lang): array
+    {
+        $db = Db::getInstance();
+        $p = _DB_PREFIX_;
+        $legacy = (bool) $db->executeS("SHOW COLUMNS FROM `{$p}store` LIKE 'name'");
+        $rows = $legacy
+            ? $db->executeS("SELECT s.* FROM {$p}store s WHERE s.active = 1")
+            : $db->executeS("SELECT s.*, sl.name, sl.address1, sl.hours FROM {$p}store s
+                JOIN {$p}store_lang sl ON sl.id_store = s.id_store AND sl.id_lang = $lang WHERE s.active = 1");
+        $url = $this->context->link->getPageLink('stores', true, $lang);
+        $out = [];
+        foreach ($rows ?: [] as $r) {
+            $out[] = ['name' => (string) $r['name'], 'url' => $url, 'street' => (string) $r['address1'], 'city' => (string) $r['city'],
+                'postcode' => (string) $r['postcode'], 'country' => (string) Country::getIsoById((int) $r['id_country']),
+                'phone' => (string) $r['phone'], 'lat' => (float) $r['latitude'], 'lng' => (float) $r['longitude'],
+                'hours' => StoreHours::specs($r['hours'] ?? '')];
+        }
+        return $out;
     }
 
     private function serviceAccountEmail(): string

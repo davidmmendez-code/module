@@ -11,4 +11,11 @@ return [
         PRIMARY KEY (`id_log`),
         KEY `idx_date` (`date_add`)
     ) ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8mb4',
+
+    // Last audit report (one row).
+    'CREATE TABLE IF NOT EXISTS `PREFIX_gsc_sync_report` (
+        `id_report` TINYINT UNSIGNED NOT NULL,
+        `data` MEDIUMTEXT NOT NULL,
+        PRIMARY KEY (`id_report`)
+    ) ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8mb4',
 ];

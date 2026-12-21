@@ -8,6 +8,25 @@ Mantiene informado a Google Search Console y audita el SEO de la tienda.
 - Al guardar un producto, categoría o página CMS se reenvía el sitemap a Search Console (mínimo N minutos entre envíos).
 - Botones «Probar conexión» y «Enviar sitemap ahora». Registro de envíos.
 
+## Fase 2 – Auditoría SEO con recomendaciones
+Botón «Analizar ahora». Cada problema indica **qué falla, por qué importa, cómo arreglarlo, prioridad y páginas afectadas**.
+- **Contenido (todo el catálogo):** productos sin imagen, títulos duplicados o fuera de 20–60 caracteres, meta descripciones
+  que faltan, repetidas o fuera de 70–160, fichas y categorías con poco texto.
+- **Técnico (páginas de muestra: inicio, categoría, producto, página CMS y contacto):** noindex, título, canonical, H1,
+  imágenes sin alt, Open Graph, `robots.txt` (bloqueo total, sin sitemap).
+- **Datos estructurados:** detecta JSON-LD y microdatos ya presentes (Product, Offer, BreadcrumbList, Organization,
+  WebSite, LocalBusiness) y si están incompletos.
+- **Puntuación:** 100 − 12 por problema de prioridad alta − 5 por media − 1 por baja (cada tipo de problema cuenta una vez).
+- **Añadir lo que falta** (interruptor, activado por defecto): solo los tipos que el análisis no encontró en el tema, con datos reales
+  (sin valoraciones inventadas): Product+Offer, BreadcrumbList, Organization, WebSite, LocalBusiness (tiendas físicas, con horario)
+  y las etiquetas Open Graph que falten. Sin análisis previo no se añade nada. Si cambias de tema, vuelve a analizar.
+- Las peticiones del análisis llevan `?gsc_scan=1`, que desactiva la inserción del módulo para no ver su propio marcado.
+- El análisis revisa hasta 20.000 fichas por tipo.
+
+## Pendiente (fase 3)
+Datos de Search Console (consultas, páginas con muchas impresiones y pocos clics), estado de indexación, PageSpeed,
+monitor de 404/redirecciones, canonical/noindex de filtros, enlazado interno, informe semanal.
+
 ## Puesta en marcha
 1. En Google Cloud: crear una cuenta de servicio y activar la API «Google Search Console». Descargar su JSON.
 2. En Search Console → Configuración → Usuarios y permisos: añadir el email de la cuenta como **propietario**.
@@ -16,4 +35,4 @@ Mantiene informado a Google Search Console y audita el SEO de la tienda.
 4. «Probar conexión».
 
 ## Tests
-`php tests/GscClientTest.php` · `php tests/GscSitemapTest.php` (sin PrestaShop)
+`php tests/GscClientTest.php` · `php tests/GscSitemapTest.php` · `php tests/SeoAuditTest.php` (sin PrestaShop)
