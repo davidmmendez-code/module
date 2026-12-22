@@ -326,6 +326,9 @@ class Gsc_Sync extends Module
 
     private function cronUrl(): string
     {
+        if (!Configuration::get('GSC_CRON_TOKEN')) { // the upgrade script normally creates it
+            Configuration::updateValue('GSC_CRON_TOKEN', bin2hex(random_bytes(16)));
+        }
         return $this->context->link->getModuleLink($this->name, 'cron', ['token' => (string) Configuration::get('GSC_CRON_TOKEN')]);
     }
 
