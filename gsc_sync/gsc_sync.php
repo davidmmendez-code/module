@@ -3,7 +3,7 @@
  * Search Console Sync – keeps Google Search Console informed: serves a sitemap with a reliable
  * lastmod and resubmits it whenever products, categories or pages change. It also audits the shop's SEO
  * (content, technical, structured data) with prioritised recommendations, and adds missing structured data.
- * Targets PrestaShop 1.7.x (PHP 7.4) and 8.x.
+ * Targets PrestaShop 1.7.8 (PHP 7.1-7.4), 8.x and 9.x (PHP 8.1+).
  */
 
 if (!defined('_PS_VERSION_')) {
@@ -34,7 +34,7 @@ class Gsc_Sync extends Module
         $this->version = '1.1.0';
         $this->author = 'TBD';
         $this->need_instance = 0;
-        $this->ps_versions_compliancy = ['min' => '1.7.0', 'max' => '8.99.99'];
+        $this->ps_versions_compliancy = ['min' => '1.7.8', 'max' => '9.99.99'];
         $this->bootstrap = true;
 
         parent::__construct();
@@ -99,7 +99,7 @@ class Gsc_Sync extends Module
             if (!is_array($key) || empty($key['client_email']) || empty($key['private_key'])) {
                 return '<div class="alert alert-danger">El JSON de la cuenta de servicio no es válido (falta client_email o private_key). No se ha guardado nada.</div>';
             }
-            Configuration::updateValue('GSC_SA_JSON', GscSecret::encrypt($json, _COOKIE_KEY_));
+            Configuration::updateValue('GSC_SA_JSON', GscSecret::encrypt($json, $this->secretKey()));
         }
         Configuration::updateValue('GSC_SITE_URL', trim((string) Tools::getValue('site_url')));
         Configuration::updateValue('GSC_SITEMAP_URL', trim((string) Tools::getValue('sitemap_url')));
@@ -308,7 +308,8 @@ class Gsc_Sync extends Module
     {
         $db = Db::getInstance();
         $p = _DB_PREFIX_;
-        $legacy = (bool) $db->executeS("SHOW COLUMNS FROM `{$p}store` LIKE 'name'");
+        // Recent versions keep name/address/hours in store_lang; older ones in store itself.
+        $legacy = !$db->executeS("SHOW TABLES LIKE '{$p}store_lang'");
         $rows = $legacy
             ? $db->executeS("SELECT s.* FROM {$p}store s WHERE s.active = 1")
             : $db->executeS("SELECT s.*, sl.name, sl.address1, sl.hours FROM {$p}store s
@@ -472,9 +473,24 @@ class Gsc_Sync extends Module
 
     // ---- Sending -----------------------------------------------------------
 
+    /** Shop secret used to encrypt the stored key: the cookie key (PrestaShop 1.7-9). */
+    private function secretKey(): string
+    {
+        foreach (['_COOKIE_KEY_', '_NEW_COOKIE_KEY_'] as $const) {
+            if (defined($const) && constant($const) !== '') {
+                return (string) constant($const);
+            }
+        }
+        throw new RuntimeException('No se encontró la clave de cookies de PrestaShop para cifrar la clave de Google.');
+    }
+
     private function serviceKey(): array
     {
-        $plain = GscSecret::decrypt((string) Configuration::get('GSC_SA_JSON'), _COOKIE_KEY_);
+        try {
+            $plain = GscSecret::decrypt((string) Configuration::get('GSC_SA_JSON'), $this->secretKey());
+        } catch (RuntimeException $e) {
+            return [];
+        }
         $key = json_decode($plain, true);
         return is_array($key) ? $key : [];
     }

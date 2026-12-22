@@ -1,4 +1,4 @@
-# Search Console Sync (PrestaShop 1.7 / 8)
+# Search Console Sync (PrestaShop 1.7.8, 8 y 9)
 
 Mantiene informado a Google Search Console y audita el SEO de la tienda.
 
@@ -33,6 +33,11 @@ monitor de 404/redirecciones, canonical/noindex de filtros, enlazado interno, in
 3. Pegar el JSON en el módulo. Se guarda cifrado con la clave de cookies de PrestaShop
    (si esa clave cambia, hay que volver a pegarlo).
 4. «Probar conexión».
+
+## Compatibilidad
+- PrestaShop **1.7.8** (PHP 7.1–7.4), **8.x** y **9.x** (PHP 8.1–8.4). El código se ha comprobado con PHPCompatibility para PHP 7.1–8.4.
+- La clave de Google se cifra con la clave de cookies de la tienda (`_COOKIE_KEY_`).
+- Nombre, dirección y horario de las tiendas físicas se leen de `store_lang` si existe y de `store` en caso contrario.
 
 ## Tests
 `php tests/GscClientTest.php` · `php tests/GscSitemapTest.php` · `php tests/SeoAuditTest.php` (sin PrestaShop)
