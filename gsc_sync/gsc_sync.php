@@ -32,14 +32,14 @@ class Gsc_Sync extends Module
         $this->name = 'gsc_sync';
         $this->tab = 'seo';
         $this->version = '1.1.0';
-        $this->author = 'TBD';
+        $this->author = 'Dynamic';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.8', 'max' => '9.99.99'];
         $this->bootstrap = true;
 
         parent::__construct();
 
-        $this->displayName = 'Search Console Sync';
+        $this->displayName = 'Search Dimension';
         $this->description = 'Keeps Google Search Console informed and audits the shop SEO with recommendations.';
     }
 

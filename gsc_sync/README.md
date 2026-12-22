@@ -1,4 +1,4 @@
-# Search Console Sync (PrestaShop 1.7.8, 8 y 9)
+# Search Dimension (carpeta `gsc_sync`) – PrestaShop 1.7.8, 8 y 9
 
 Mantiene informado a Google Search Console y audita el SEO de la tienda.
 
