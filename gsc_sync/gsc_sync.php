@@ -2,7 +2,7 @@
 /**
  * Search Console Sync – keeps Google Search Console informed: serves a sitemap with a reliable
  * lastmod and resubmits it whenever products, categories or pages change. It also audits the shop's SEO
- * (content, technical, structured data) with prioritised recommendations, and adds missing structured data.
+ * (content, technical, structured data, Search Console data) with prioritised recommendations, and adds missing structured data.
  * Targets PrestaShop 1.7.8 (PHP 7.1-7.4), 8.x and 9.x (PHP 8.1+).
  */
 
@@ -31,7 +31,7 @@ class Gsc_Sync extends Module
     {
         $this->name = 'gsc_sync';
         $this->tab = 'seo';
-        $this->version = '1.1.0';
+        $this->version = '1.2.0';
         $this->author = 'Dynamic';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.8', 'max' => '9.99.99'];
@@ -147,7 +147,8 @@ class Gsc_Sync extends Module
             @set_time_limit(180);
         }
         try {
-            $report = (new SeoAuditor($this->context))->run();
+            $insights = $this->isConfigured() ? new GscInsights($this->client(), (string) Configuration::get('GSC_SITE_URL')) : null;
+            $report = (new SeoAuditor($this->context, null, $insights))->run();
             Db::getInstance()->execute('REPLACE INTO `' . _DB_PREFIX_ . "gsc_sync_report` (id_report, data) VALUES (1, '"
                 . pSQL(json_encode($report, JSON_UNESCAPED_UNICODE), true) . "')");
             return '<div class="alert alert-success">Análisis completado.</div>';

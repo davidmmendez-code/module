@@ -27,6 +27,14 @@ class GscClient
         $this->call('PUT', $url, self::SC_SCOPE, '');
     }
 
+    /** Search Analytics query. Returns the rows (empty when Google has no data for the period). */
+    public function searchAnalytics(string $siteUrl, array $body): array
+    {
+        $url = 'https://www.googleapis.com/webmasters/v3/sites/' . rawurlencode($siteUrl) . '/searchAnalytics/query';
+        $json = $this->call('POST', $url, self::SC_SCOPE, json_encode($body));
+        return $json['rows'] ?? [];
+    }
+
     /** Properties the service account can see, as [siteUrl => permissionLevel]. Used to test the connection. */
     public function listSites(): array
     {

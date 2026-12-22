@@ -3,6 +3,7 @@ require_once __DIR__ . '/SeoFinding.php';
 require_once __DIR__ . '/ContentRules.php';
 require_once __DIR__ . '/HtmlInspector.php';
 require_once __DIR__ . '/TechRules.php';
+require_once __DIR__ . '/GscInsights.php';
 
 /**
  * Runs the audit: reads the catalogue from the database, opens a few sample pages of the shop
@@ -14,12 +15,14 @@ class SeoAuditor
 
     private $context;
     private $fetch;
+    private $insights;
 
-    /** $fetch: fn(string $url): array{0:int,1:string} (status, body). */
-    public function __construct(Context $context, ?callable $fetch = null)
+    /** $fetch: fn(string $url): array{0:int,1:string} (status, body). $insights: Search Console data, or null if not connected. */
+    public function __construct(Context $context, ?callable $fetch = null, ?GscInsights $insights = null)
     {
         $this->context = $context;
         $this->fetch = $fetch ?: [self::class, 'curlFetch'];
+        $this->insights = $insights;
     }
 
     public function run(): array
@@ -33,15 +36,30 @@ class SeoAuditor
         $robots = $code === 200 ? $body : null;
 
         $auto = (bool) Configuration::get('GSC_SD_AUTO');
+        $gsc = null;
+        $gscFindings = [];
+        $gscError = '';
+        if ($this->insights) {
+            try {
+                $g = $this->insights->analyze($rows);
+                $gsc = $g['summary'];
+                $gscFindings = $g['findings'];
+            } catch (Throwable $e) {
+                $gscError = $e->getMessage(); // the rest of the audit still works without Search Console
+            }
+        } else {
+            $gscError = 'not_configured';
+        }
         $findings = SeoFinding::sort(array_merge(
             ContentRules::analyze($rows),
-            TechRules::analyze($pages, $robots, $this->hasStores(), $auto)
+            TechRules::analyze($pages, $robots, $this->hasStores(), $auto),
+            $gscFindings
         ));
         $this->saveScan($pages);
 
         return [
             'generated' => date('Y-m-d H:i'), 'score' => SeoFinding::score($findings), 'findings' => $findings,
-            'entities' => count($rows),
+            'entities' => count($rows), 'gsc' => $gsc, 'gsc_error' => $gscError,
             'pages_ok' => count(array_filter($pages, function ($p) { return empty($p['error']); })),
         ];
     }

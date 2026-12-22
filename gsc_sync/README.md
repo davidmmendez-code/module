@@ -23,9 +23,19 @@ Botón «Analizar ahora». Cada problema indica **qué falla, por qué importa, 
 - Las peticiones del análisis llevan `?gsc_scan=1`, que desactiva la inserción del módulo para no ver su propio marcado.
 - El análisis revisa hasta 20.000 fichas por tipo.
 
-## Pendiente (fase 3)
-Datos de Search Console (consultas, páginas con muchas impresiones y pocos clics), estado de indexación, PageSpeed,
-monitor de 404/redirecciones, canonical/noindex de filtros, enlazado interno, informe semanal.
+## Fase 3 (parte 1) – Datos de Search Console y recomendaciones de contenido
+Si la conexión está configurada, «Analizar ahora» descarga los últimos 28 días de Search Console (con un retraso de 3 días, que es lo que tarda Google)
+y los compara con los 28 anteriores. Se muestran clics, impresiones, CTR y posición media con su variación, y las principales búsquedas y páginas. Recomendaciones:
+- **Primera página con pocos clics:** posición 1–10 y CTR menos de la mitad de lo normal para esa posición (reescribir título y descripción).
+- **A un paso de la primera página:** posiciones 9–20.
+- **La búsqueda principal no está en el título** de la página (solo páginas de la tienda).
+- **Canibalización:** varias páginas compiten por la misma búsqueda.
+- **Páginas que Google no ha mostrado** en 28 días (productos y categorías).
+- **Caída de clics** de más del 25 % frente al periodo anterior.
+Se analizan las 5.000 combinaciones búsqueda-página con más impresiones. Si Search Console falla, el resto de la auditoría sigue funcionando.
+
+## Pendiente
+Estado de indexación por URL, PageSpeed, monitor de 404 y redirecciones, canonical/noindex de filtros, enlazado interno, informe semanal por email.
 
 ## Puesta en marcha
 1. En Google Cloud: crear una cuenta de servicio y activar la API «Google Search Console». Descargar su JSON.
@@ -40,4 +50,4 @@ monitor de 404/redirecciones, canonical/noindex de filtros, enlazado interno, in
 - Nombre, dirección y horario de las tiendas físicas se leen de `store_lang` si existe y de `store` en caso contrario.
 
 ## Tests
-`php tests/GscClientTest.php` · `php tests/GscSitemapTest.php` · `php tests/SeoAuditTest.php` (sin PrestaShop)
+`php tests/GscClientTest.php` · `php tests/GscSitemapTest.php` · `php tests/SeoAuditTest.php` · `php tests/GscInsightsTest.php` (sin PrestaShop)
