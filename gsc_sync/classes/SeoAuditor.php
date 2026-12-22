@@ -4,6 +4,7 @@ require_once __DIR__ . '/ContentRules.php';
 require_once __DIR__ . '/HtmlInspector.php';
 require_once __DIR__ . '/TechRules.php';
 require_once __DIR__ . '/GscInsights.php';
+require_once __DIR__ . '/Monitor404.php';
 
 /**
  * Runs the audit: reads the catalogue from the database, opens a few sample pages of the shop
@@ -53,7 +54,8 @@ class SeoAuditor
         $findings = SeoFinding::sort(array_merge(
             ContentRules::analyze($rows),
             TechRules::analyze($pages, $robots, $this->hasStores(), $auto),
-            $gscFindings
+            $gscFindings,
+            array_filter([$this->finding404()])
         ));
         $this->saveScan($pages);
 
@@ -62,6 +64,16 @@ class SeoAuditor
             'entities' => count($rows), 'gsc' => $gsc, 'gsc_error' => $gscError,
             'pages_ok' => count(array_filter($pages, function ($p) { return empty($p['error']); })),
         ];
+    }
+
+    /** 404s need their own table: if it is missing (module not upgraded yet) the audit just skips them. */
+    private function finding404(): ?array
+    {
+        try {
+            return Rules404::finding(Monitor404::pending(50), $this->context->link->getBaseLink());
+        } catch (Throwable $e) {
+            return null;
+        }
     }
 
     /** What each sampled page already has, so the header hook only adds what is missing. */

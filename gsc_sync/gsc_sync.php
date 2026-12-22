@@ -2,7 +2,8 @@
 /**
  * Search Console Sync – keeps Google Search Console informed: serves a sitemap with a reliable
  * lastmod and resubmits it whenever products, categories or pages change. It also audits the shop's SEO
- * (content, technical, structured data, Search Console data) with prioritised recommendations, and adds missing structured data.
+ * (content, technical, structured data, Search Console data) with prioritised recommendations, adds missing structured data
+ * and monitors 404 errors with redirects.
  * Targets PrestaShop 1.7.8 (PHP 7.1-7.4), 8.x and 9.x (PHP 8.1+).
  */
 
@@ -17,6 +18,8 @@ require_once __DIR__ . '/classes/SeoAuditor.php';
 require_once __DIR__ . '/classes/SeoReportView.php';
 require_once __DIR__ . '/classes/StructuredData.php';
 require_once __DIR__ . '/classes/StoreHours.php';
+require_once __DIR__ . '/classes/Monitor404.php';
+require_once __DIR__ . '/classes/RedirectSuggester.php';
 
 class Gsc_Sync extends Module
 {
@@ -31,7 +34,7 @@ class Gsc_Sync extends Module
     {
         $this->name = 'gsc_sync';
         $this->tab = 'seo';
-        $this->version = '1.2.0';
+        $this->version = '1.3.0';
         $this->author = 'Dynamic';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.8', 'max' => '9.99.99'];
@@ -86,9 +89,11 @@ class Gsc_Sync extends Module
             $notice = $this->testConnection();
         } elseif (Tools::isSubmit('run_audit')) {
             $notice = $this->runAudit();
+        } elseif (Tools::isSubmit('r404_action')) {
+            $notice = $this->handle404Action();
         }
         $baseUrl = $this->context->link->getAdminLink('AdminModules', true, [], ['configure' => $this->name]);
-        return $notice . $this->auditPanel($baseUrl) . $this->settingsForm($baseUrl) . $this->logTable();
+        return $notice . $this->auditPanel($baseUrl) . $this->panel404($baseUrl) . $this->settingsForm($baseUrl) . $this->logTable();
     }
 
     private function saveSettings(): string
@@ -176,6 +181,160 @@ class Gsc_Sync extends Module
             . '</form><hr>' . SeoReportView::render($this->lastReport()) . '</div>';
     }
 
+    // ---- 404 monitor ---------------------------------------------------------
+
+    private function shopHost(): string
+    {
+        return (string) parse_url($this->context->link->getBaseLink(), PHP_URL_HOST);
+    }
+
+    /** On a 404 page: apply the redirect chosen for this URL, or count the visit. */
+    private function handle404(): void
+    {
+        if (http_response_code() !== 404 || Tools::getValue('gsc_scan') || ($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
+            return;
+        }
+        $path = Rules404::normalizePath((string) ($_SERVER['REQUEST_URI'] ?? ''));
+        if ($path === null || Rules404::isNoise($path)) {
+            return;
+        }
+        $row = Monitor404::find($path);
+        if ($row && (int) $row['code'] > 0) {
+            Monitor404::served((int) $row['id_404']);
+            if ((int) $row['code'] === 410) {
+                header('HTTP/1.1 410 Gone'); // the page is rendered, but Google learns it is gone for good
+                return;
+            }
+            $target = $this->absoluteUrl((string) $row['target']);
+            if ($target !== '' && Rules404::normalizePath($target) !== $path) {
+                header('Location: ' . $target, true, (int) $row['code']);
+                exit;
+            }
+            return;
+        }
+        $referer = (string) ($_SERVER['HTTP_REFERER'] ?? '');
+        Monitor404::log($path, $referer, $referer !== '' && Rules404::isExternalReferer($referer, $this->shopHost()));
+    }
+
+    private function absoluteUrl(string $target): string
+    {
+        if ($target === '' || $target[0] !== '/') {
+            return $target;
+        }
+        return rtrim($this->context->link->getBaseLink(), '/') . $target;
+    }
+
+    private function handle404Action(): string
+    {
+        $id = (int) Tools::getValue('r404_id');
+        $do = (string) Tools::getValue('r404_action');
+        if ($do === 'ignore') {
+            Monitor404::ignore($id);
+            return '<div class="alert alert-success">URL ignorada.</div>';
+        }
+        if ($do === 'clear') {
+            Monitor404::clearRedirect($id);
+            return '<div class="alert alert-success">Redirección eliminada: la URL vuelve a la lista de pendientes.</div>';
+        }
+        if ($do === 'gone') {
+            Monitor404::save($id, '', 410);
+            return '<div class="alert alert-success">Marcada como eliminada (410).</div>';
+        }
+        if ($do === 'redirect') {
+            $target = Rules404::validateTarget((string) Tools::getValue('r404_target'), $this->shopHost());
+            if ($target === null) {
+                return '<div class="alert alert-danger">Destino no válido. Usa una ruta de esta tienda (/categoria) o una URL de este mismo dominio.</div>';
+            }
+            $code = (int) Tools::getValue('r404_code', 301);
+            Monitor404::save($id, $target, in_array($code, [301, 302], true) ? $code : 301);
+            return '<div class="alert alert-success">Redirección guardada.</div>';
+        }
+        return '';
+    }
+
+    /** Live products and categories with their slugs, to suggest redirect targets. */
+    private function suggestionCandidates(): array
+    {
+        $db = Db::getInstance();
+        $p = _DB_PREFIX_;
+        $lang = (int) Configuration::get('PS_LANG_DEFAULT');
+        $shop = (int) $this->context->shop->id;
+        $out = [];
+        foreach ($db->executeS("SELECT pl.id_product AS id, pl.link_rewrite AS slug FROM {$p}product_lang pl
+            JOIN {$p}product_shop ps ON ps.id_product = pl.id_product AND ps.id_shop = $shop
+            WHERE pl.id_lang = $lang AND pl.id_shop = $shop AND ps.active = 1 LIMIT 20000") ?: [] as $r) {
+            $out[] = ['type' => 'product', 'id' => (int) $r['id'], 'slug' => (string) $r['slug']];
+        }
+        foreach ($db->executeS("SELECT cl.id_category AS id, cl.link_rewrite AS slug FROM {$p}category_lang cl
+            JOIN {$p}category c ON c.id_category = cl.id_category
+            WHERE cl.id_lang = $lang AND cl.id_shop = $shop AND c.active = 1 AND c.id_parent > 0 LIMIT 20000") ?: [] as $r) {
+            $out[] = ['type' => 'category', 'id' => (int) $r['id'], 'slug' => (string) $r['slug']];
+        }
+        return $out;
+    }
+
+    private function suggestedPath(array $match): string
+    {
+        $link = $this->context->link;
+        $lang = (int) Configuration::get('PS_LANG_DEFAULT');
+        $url = $match['type'] === 'product'
+            ? $link->getProductLink((int) $match['id'], null, null, null, $lang)
+            : $link->getCategoryLink((int) $match['id'], null, $lang);
+        return (string) parse_url($url, PHP_URL_PATH);
+    }
+
+    private function panel404(string $action): string
+    {
+        try {
+            return $this->renderPanel404($action);
+        } catch (Throwable $e) {
+            return '<div class="panel"><h3>Monitor de 404</h3><div class="alert alert-warning">No se pudo cargar: ' . $this->h($e->getMessage())
+                . '. Si acabas de subir una versión nueva, actualiza el módulo desde el gestor de módulos.</div></div>';
+        }
+    }
+
+    private function renderPanel404(string $action): string
+    {
+        Monitor404::purge();
+        $pending = Monitor404::pending(25);
+        $active = Monitor404::redirects();
+        $h = '<div class="panel"><h3>Monitor de 404</h3>'
+            . '<p class="text-muted">Registra las URLs que no existen y reciben visitas (clientes y Google). Redirige cada una a su página equivalente con un 301, '
+            . 'o márcala como eliminada (410) si ya no hay sustituto. Se ordenan primero las que tienen enlaces desde otras webs.</p>';
+        if (!$pending) {
+            $h .= '<p class="text-muted">No hay 404 pendientes en los últimos 30 días.</p>';
+        } else {
+            $cands = $this->suggestionCandidates();
+            $h .= '<table class="table"><thead><tr><th>URL</th><th>Visitas</th><th>Enlace desde</th><th>Redirigir a</th></tr></thead><tbody>';
+            foreach ($pending as $r) {
+                $match = RedirectSuggester::suggest($r['path'], $cands);
+                $suggest = $match ? $this->suggestedPath($match) : '';
+                $h .= '<tr><td>' . $this->h($r['path']) . '</td><td>' . (int) $r['hits'] . '</td><td>'
+                    . ($r['external_ref'] ? $this->h((string) (parse_url($r['referer'], PHP_URL_HOST) ?: $r['referer'])) : '<span class="text-muted">–</span>') . '</td><td>'
+                    . '<form method="post" action="' . $this->h($action) . '" class="form-inline">'
+                    . '<input type="hidden" name="r404_id" value="' . (int) $r['id_404'] . '">'
+                    . '<input class="form-control input-sm" style="width:230px" name="r404_target" placeholder="/ruta-destino" value="' . $this->h($suggest) . '"> '
+                    . '<select class="form-control input-sm" name="r404_code"><option value="301">301 permanente</option><option value="302">302 temporal</option></select> '
+                    . '<button class="btn btn-primary btn-sm" name="r404_action" value="redirect">Redirigir</button> '
+                    . '<button class="btn btn-default btn-sm" name="r404_action" value="gone" title="El producto ya no existe y no hay sustituto">Eliminada (410)</button> '
+                    . '<button class="btn btn-default btn-sm" name="r404_action" value="ignore">Ignorar</button>'
+                    . ($match ? '<div class="text-muted" style="font-size:11px">Sugerido por parecido con ' . $this->h($match['type'] === 'product' ? 'producto' : 'categoría') . ' «' . $this->h($match['slug']) . '»</div>' : '')
+                    . '</form></td></tr>';
+            }
+            $h .= '</tbody></table>';
+        }
+        if ($active) {
+            $h .= '<details><summary style="cursor:pointer">Redirecciones activas (' . count($active) . ')</summary><table class="table" style="margin-top:8px"><thead><tr><th>URL</th><th>Destino</th><th>Código</th><th>Aplicadas</th><th></th></tr></thead><tbody>';
+            foreach ($active as $r) {
+                $h .= '<tr><td>' . $this->h($r['path']) . '</td><td>' . $this->h($r['code'] == 410 ? '—' : $r['target']) . '</td><td>' . (int) $r['code'] . '</td><td>' . (int) $r['served'] . '</td><td>'
+                    . '<form method="post" action="' . $this->h($action) . '"><input type="hidden" name="r404_id" value="' . (int) $r['id_404'] . '">'
+                    . '<button class="btn btn-default btn-sm" name="r404_action" value="clear">Quitar</button></form></td></tr>';
+            }
+            $h .= '</tbody></table></details>';
+        }
+        return $h . '</div>';
+    }
+
     // ---- Structured data & Open Graph (only what the audit found missing) ----
 
     private function currentKind(): string
@@ -189,6 +348,7 @@ class Gsc_Sync extends Module
     {
         // Markup must never break the storefront page.
         try {
+            $this->handle404();
             return $this->headMarkup();
         } catch (Throwable $e) {
             error_log('Search Console Sync displayHeader: ' . $e->getMessage());

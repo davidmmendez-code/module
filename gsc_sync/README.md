@@ -34,8 +34,17 @@ y los compara con los 28 anteriores. Se muestran clics, impresiones, CTR y posic
 - **Caída de clics** de más del 25 % frente al periodo anterior.
 Se analizan las 5.000 combinaciones búsqueda-página con más impresiones. Si Search Console falla, el resto de la auditoría sigue funcionando.
 
+## Fase 3 (parte 2) – Monitor de 404 y redirecciones
+- Registra las URLs inexistentes que reciben visitas (visitas, última vez, y si llegan desde un enlace de otra web). Ignora el ruido de bots
+  (`wp-login`, `.env`, imágenes, etc.) y guarda como máximo 5.000 URLs; las que no tienen redirección se borran a los 90 días.
+- Panel «Monitor de 404»: las URLs con enlaces externos y más visitas salen primero. Para cada una, **redirigir** (301 permanente o 302 temporal) a una
+  ruta de la tienda, **marcar como eliminada (410)** o **ignorar**. El destino se sugiere por parecido entre la URL antigua y los productos y categorías activos.
+- Solo se admiten destinos de esta tienda (ruta o URL del mismo dominio), nunca de otras webs.
+- La auditoría incluye un problema «Páginas que dan error 404 y reciben visitas» (prioridad alta si hay enlaces externos) con su recomendación.
+- Funciona en cualquier página que devuelva 404, también un producto desactivado.
+
 ## Pendiente
-Estado de indexación por URL, PageSpeed, monitor de 404 y redirecciones, canonical/noindex de filtros, enlazado interno, informe semanal por email.
+Estado de indexación por URL, PageSpeed, canonical/noindex de filtros, enlazado interno, informe semanal por email.
 
 ## Puesta en marcha
 1. En Google Cloud: crear una cuenta de servicio y activar la API «Google Search Console». Descargar su JSON.
@@ -50,4 +59,4 @@ Estado de indexación por URL, PageSpeed, monitor de 404 y redirecciones, canoni
 - Nombre, dirección y horario de las tiendas físicas se leen de `store_lang` si existe y de `store` en caso contrario.
 
 ## Tests
-`php tests/GscClientTest.php` · `php tests/GscSitemapTest.php` · `php tests/SeoAuditTest.php` · `php tests/GscInsightsTest.php` (sin PrestaShop)
+`php tests/GscClientTest.php` · `php tests/GscSitemapTest.php` · `php tests/SeoAuditTest.php` · `php tests/GscInsightsTest.php` · `php tests/Monitor404Test.php` (sin PrestaShop)
