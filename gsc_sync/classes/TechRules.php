@@ -7,11 +7,15 @@ require_once __DIR__ . '/HtmlInspector.php';
  */
 class TechRules
 {
-    const KIND_NAMES = ['home' => 'Inicio', 'category' => 'Categoría', 'product' => 'Producto', 'cms' => 'Página de contenido', 'contact' => 'Contacto'];
+    const KIND_NAMES = ['home' => 'Inicio', 'category' => 'Categoría', 'product' => 'Producto', 'cms' => 'Página de contenido', 'contact' => 'Contacto',
+        'category_sorted' => 'Categoría ordenada por precio'];
 
     public static function analyze(array $pages, ?string $robots, bool $hasStores, bool $autoSd): array
     {
         $f = [];
+        // The sorted-category sample only serves the filter checks below; it must not repeat the per-page findings.
+        $sorted = $pages['category_sorted'] ?? null;
+        unset($pages['category_sorted']);
         $ok = array_filter($pages, function ($p) { return empty($p['error']) && !empty($p['facts']); });
         $hit = function (array $kinds) use ($pages) {
             return array_map(function ($k) use ($pages) {
@@ -146,6 +150,17 @@ class TechRules
             'Completa price, priceCurrency y availability en el JSON-LD del tema.',
             array_keys($offerIncomplete));
 
+        // Sorted / filtered URLs must not be indexed as duplicates of the category.
+        if ($sorted && empty($sorted['error']) && !empty($sorted['facts'])) {
+            $x = $sorted['facts'];
+            if (strpos($x['robots'], 'noindex') === false && ($x['canonical'] === '' || strpos($x['canonical'], 'order=') !== false)) {
+                $f[] = SeoFinding::make('filters_canonical', 'medium', 'Las páginas ordenadas o filtradas se pueden indexar como duplicados',
+                    'Cada orden o filtro crea una URL nueva con el mismo contenido que la categoría: Google rastrea miles de copias y reparte entre ellas el posicionamiento.',
+                    'La URL ordenada debe llevar canonical a la categoría sin parámetros (o noindex). En PrestaShop: módulo de filtros (ps_facetedsearch) actualizado y «URL canónica» activada en Tráfico y SEO.',
+                    [['label' => 'Categoría con ?order=product.price.asc', 'url' => $sorted['url']]], false);
+            }
+        }
+
         // robots.txt
         if ($robots === null) {
             $f[] = SeoFinding::make('robots_missing', 'low', 'No se pudo leer robots.txt',
@@ -157,6 +172,11 @@ class TechRules
                 $f[] = array_merge(SeoFinding::make('robots_blocks_all', 'high', 'robots.txt bloquea toda la tienda',
                     'Con «Disallow: /» para todos los buscadores, Google no puede rastrear ninguna página.',
                     'Elimina esa regla: regenera el robots.txt desde Tráfico y SEO o quita «Disallow: /» a mano.', [], false), ['count' => 1]);
+            }
+            if (!preg_match('/^\s*disallow\s*:\s*\/\*\?(order|q)=/mi', $robots)) {
+                $f[] = array_merge(SeoFinding::make('robots_no_filter_rules', 'low', 'robots.txt no bloquea las URLs de orden y filtros',
+                    'Los rastreadores gastan su tiempo en variantes de ordenación y filtros en lugar de en tus productos.',
+                    'Regenera el robots.txt (Tráfico y SEO) o añade «Disallow: /*?order=» y «Disallow: /*?q=».', [], false), ['count' => 1]);
             }
             if (!preg_match('/^\s*sitemap\s*:/mi', $robots)) {
                 $f[] = array_merge(SeoFinding::make('robots_no_sitemap', 'low', 'robots.txt no indica el sitemap',

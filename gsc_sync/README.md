@@ -43,8 +43,20 @@ Se analizan las 5.000 combinaciones búsqueda-página con más impresiones. Si S
 - La auditoría incluye un problema «Páginas que dan error 404 y reciben visitas» (prioridad alta si hay enlaces externos) con su recomendación.
 - Funciona en cualquier página que devuelva 404, también un producto desactivado.
 
+## Fase 3 (parte 3) – Velocidad, indexación, estructura e informe semanal
+- **Velocidad (Core Web Vitals):** «Medir velocidad ahora» pasa inicio, un producto y una categoría por Google PageSpeed Insights (móvil). Muestra puntuación, LCP, CLS e INP
+  (datos reales de usuarios si Google los tiene; si no, de laboratorio, con TBT en lugar de INP) y las mejoras de mayor ahorro. Funciona sin clave, pero Google limita
+  mucho las peticiones: una clave de API gratuita (se guarda cifrada) evita los errores de cuota. La tienda debe ser pública.
+- **Indexación:** «Comprobar indexación» pregunta a Google (URL Inspection API) por las páginas clave y las 6 últimas fichas: si están indexadas y por qué no, bloqueos de
+  robots.txt y canonical que Google no respeta. Cuota de Google: 2.000 consultas al día; cada pulsación usa unas 10.
+- **Canonical y filtros:** comprueba que las URLs ordenadas o filtradas no se indexen como duplicadas y que `robots.txt` las bloquee.
+- **Estructura:** productos que no están en ninguna categoría activa y categorías activas vacías.
+- **Informe semanal por email:** resumen de puntuación, problemas nuevos y resueltos, clics de Search Console y prioridades altas. Se envía con el correo de PrestaShop
+  (Parámetros avanzados → E-mail). Para que sea automático, programa en el hosting una tarea (cron) con la dirección que muestra el panel (lleva un código secreto).
+- Velocidad e indexación se miden con sus botones (son lentas) y la auditoría usa el último resultado, indicando la fecha de la medición.
+
 ## Pendiente
-Estado de indexación por URL, PageSpeed, canonical/noindex de filtros, enlazado interno, informe semanal por email.
+Nada previsto. Ideas: enlaces internos sugeridos a partir de Search Console, varias tiendas (multitienda), informe en PDF.
 
 ## Puesta en marcha
 1. En Google Cloud: crear una cuenta de servicio y activar la API «Google Search Console». Descargar su JSON.
@@ -59,4 +71,4 @@ Estado de indexación por URL, PageSpeed, canonical/noindex de filtros, enlazado
 - Nombre, dirección y horario de las tiendas físicas se leen de `store_lang` si existe y de `store` en caso contrario.
 
 ## Tests
-`php tests/GscClientTest.php` · `php tests/GscSitemapTest.php` · `php tests/SeoAuditTest.php` · `php tests/GscInsightsTest.php` · `php tests/Monitor404Test.php` (sin PrestaShop)
+`php tests/GscClientTest.php` · `php tests/GscSitemapTest.php` · `php tests/SeoAuditTest.php` · `php tests/GscInsightsTest.php` · `php tests/Monitor404Test.php` · `php tests/PsiTest.php` · `php tests/ReportsTest.php` · `php tests/ModuleWiringTest.php` (sin PrestaShop)

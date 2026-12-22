@@ -35,6 +35,20 @@ class GscClient
         return $json['rows'] ?? [];
     }
 
+    /** Index status of one URL according to Google (URL Inspection API), reduced to what the audit uses. */
+    public function inspectUrl(string $siteUrl, string $url): array
+    {
+        $json = $this->call('POST', 'https://searchconsole.googleapis.com/v1/urlInspection/index:inspect', self::SC_SCOPE,
+            json_encode(['inspectionUrl' => $url, 'siteUrl' => $siteUrl, 'languageCode' => 'es']));
+        $r = $json['inspectionResult']['indexStatusResult'] ?? [];
+        return [
+            'verdict' => (string) ($r['verdict'] ?? ''), 'coverage' => (string) ($r['coverageState'] ?? ''),
+            'robots' => (string) ($r['robotsTxtState'] ?? ''), 'indexing' => (string) ($r['indexingState'] ?? ''),
+            'last_crawl' => (string) ($r['lastCrawlTime'] ?? ''), 'google_canonical' => (string) ($r['googleCanonical'] ?? ''),
+            'user_canonical' => (string) ($r['userCanonical'] ?? ''),
+        ];
+    }
+
     /** Properties the service account can see, as [siteUrl => permissionLevel]. Used to test the connection. */
     public function listSites(): array
     {

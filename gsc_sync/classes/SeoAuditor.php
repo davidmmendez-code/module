@@ -5,6 +5,9 @@ require_once __DIR__ . '/HtmlInspector.php';
 require_once __DIR__ . '/TechRules.php';
 require_once __DIR__ . '/GscInsights.php';
 require_once __DIR__ . '/Monitor404.php';
+require_once __DIR__ . '/PsiRules.php';
+require_once __DIR__ . '/IndexRules.php';
+require_once __DIR__ . '/StructureRules.php';
 
 /**
  * Runs the audit: reads the catalogue from the database, opens a few sample pages of the shop
@@ -55,14 +58,16 @@ class SeoAuditor
             ContentRules::analyze($rows),
             TechRules::analyze($pages, $robots, $this->hasStores(), $auto),
             $gscFindings,
-            array_filter([$this->finding404()])
+            array_filter([$this->finding404()]),
+            $this->structureFindings(),
+            $this->savedFindings()
         ));
         $this->saveScan($pages);
 
         return [
             'generated' => date('Y-m-d H:i'), 'score' => SeoFinding::score($findings), 'findings' => $findings,
             'entities' => count($rows), 'gsc' => $gsc, 'gsc_error' => $gscError,
-            'pages_ok' => count(array_filter($pages, function ($p) { return empty($p['error']); })),
+            'pages_ok' => count(array_filter($pages, function ($p, $k) { return $k !== 'category_sorted' && empty($p['error']); }, ARRAY_FILTER_USE_BOTH)),
         ];
     }
 
@@ -76,13 +81,79 @@ class SeoAuditor
         }
     }
 
+    /** Products in no active category and empty categories, from the database. */
+    private function structureFindings(): array
+    {
+        $db = Db::getInstance();
+        $p = _DB_PREFIX_;
+        $link = $this->context->link;
+        $lang = (int) Configuration::get('PS_LANG_DEFAULT');
+        $shop = (int) $this->context->shop->id;
+        $home = (int) Configuration::get('PS_HOME_CATEGORY');
+        try {
+            $orph = [];
+            foreach ($db->executeS("SELECT ps.id_product AS id, pl.name FROM {$p}product_shop ps
+                JOIN {$p}product_lang pl ON pl.id_product = ps.id_product AND pl.id_lang = $lang AND pl.id_shop = $shop
+                WHERE ps.id_shop = $shop AND ps.active = 1 AND ps.visibility IN ('both','catalog') AND NOT EXISTS (
+                    SELECT 1 FROM {$p}category_product cp JOIN {$p}category c ON c.id_category = cp.id_category AND c.active = 1
+                    WHERE cp.id_product = ps.id_product) LIMIT 200") ?: [] as $r) {
+                $orph[] = ['id' => (int) $r['id'], 'name' => (string) $r['name'], 'url' => $link->getProductLink((int) $r['id'], null, null, null, $lang, $shop)];
+            }
+            $empty = [];
+            foreach ($db->executeS("SELECT c.id_category AS id, cl.name FROM {$p}category c
+                JOIN {$p}category_shop cs ON cs.id_category = c.id_category AND cs.id_shop = $shop
+                JOIN {$p}category_lang cl ON cl.id_category = c.id_category AND cl.id_lang = $lang AND cl.id_shop = $shop
+                WHERE c.active = 1 AND c.id_category <> $home AND c.is_root_category = 0 AND c.id_parent > 0
+                AND NOT EXISTS (SELECT 1 FROM {$p}category_product cp JOIN {$p}product_shop ps2 ON ps2.id_product = cp.id_product
+                    AND ps2.id_shop = $shop AND ps2.active = 1 WHERE cp.id_category = c.id_category)
+                AND NOT EXISTS (SELECT 1 FROM {$p}category ch WHERE ch.id_parent = c.id_category AND ch.active = 1) LIMIT 200") ?: [] as $r) {
+                $empty[] = ['id' => (int) $r['id'], 'name' => (string) $r['name'], 'url' => $link->getCategoryLink((int) $r['id'], null, $lang, null, $shop)];
+            }
+            return StructureRules::analyze($orph, $empty);
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    private function blob(int $id): ?array
+    {
+        try {
+            $raw = Db::getInstance()->getValue('SELECT data FROM `' . _DB_PREFIX_ . 'gsc_sync_report` WHERE id_report = ' . $id);
+            $j = $raw ? json_decode($raw, true) : null;
+            return is_array($j) ? $j : null;
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    /** Speed and index-status checks are slow, so they run on their own button; the audit shows the last saved result. */
+    private function savedFindings(): array
+    {
+        $out = [];
+        if (($b = $this->blob(3)) && isset($b['pages'])) {
+            $out = array_merge($out, PsiRules::analyze($b['pages'], $b['urls'] ?? [], (string) ($b['measured'] ?? '')));
+        }
+        if (($b = $this->blob(4)) && isset($b['results'])) {
+            $out = array_merge($out, IndexRules::analyze($b['results'], (string) ($b['measured'] ?? '')));
+        }
+        return $out;
+    }
+
+    /** URLs of one sample page per kind (home, product, category, cms, contact). */
+    public function sampleUrls(): array
+    {
+        $pages = $this->samplePages();
+        unset($pages['category_sorted']);
+        return $pages;
+    }
+
     /** What each sampled page already has, so the header hook only adds what is missing. */
     private function saveScan(array $pages): void
     {
         $scan = [];
         $local = false;
         foreach ($pages as $kind => $p) {
-            if (!empty($p['error']) || empty($p['facts'])) {
+            if ($kind === 'category_sorted' || !empty($p['error']) || empty($p['facts'])) {
                 continue;
             }
             $types = HtmlInspector::types($p['facts']);
@@ -147,6 +218,7 @@ class SeoAuditor
             AND cs.id_shop = $shop WHERE c.active = 1 AND c.id_category <> $home AND c.is_root_category = 0 AND c.id_parent > 0 ORDER BY c.id_category");
         if ($id) {
             $pages['category'] = $link->getCategoryLink($id, null, $lang, null, $shop);
+            $pages['category_sorted'] = $pages['category'] . '?order=product.price.asc'; // for the duplicate-URL check
         }
         $id = (int) $db->getValue("SELECT c.id_cms FROM {$p}cms c JOIN {$p}cms_shop cs ON cs.id_cms = c.id_cms
             AND cs.id_shop = $shop WHERE c.active = 1 ORDER BY c.id_cms");

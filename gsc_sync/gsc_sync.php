@@ -3,7 +3,7 @@
  * Search Console Sync – keeps Google Search Console informed: serves a sitemap with a reliable
  * lastmod and resubmits it whenever products, categories or pages change. It also audits the shop's SEO
  * (content, technical, structured data, Search Console data) with prioritised recommendations, adds missing structured data
- * and monitors 404 errors with redirects.
+ * monitors 404 errors with redirects, measures speed (PageSpeed), checks index status and emails a weekly report.
  * Targets PrestaShop 1.7.8 (PHP 7.1-7.4), 8.x and 9.x (PHP 8.1+).
  */
 
@@ -20,6 +20,11 @@ require_once __DIR__ . '/classes/StructuredData.php';
 require_once __DIR__ . '/classes/StoreHours.php';
 require_once __DIR__ . '/classes/Monitor404.php';
 require_once __DIR__ . '/classes/RedirectSuggester.php';
+require_once __DIR__ . '/classes/PsiClient.php';
+require_once __DIR__ . '/classes/PsiRules.php';
+require_once __DIR__ . '/classes/PsiView.php';
+require_once __DIR__ . '/classes/IndexRules.php';
+require_once __DIR__ . '/classes/DigestBuilder.php';
 
 class Gsc_Sync extends Module
 {
@@ -28,13 +33,13 @@ class Gsc_Sync extends Module
         'actionObjectCategoryAddAfter', 'actionObjectCategoryUpdateAfter',
         'actionObjectCmsAddAfter', 'actionObjectCmsUpdateAfter',
     ];
-    const CONFIG = ['GSC_SITE_URL', 'GSC_SITEMAP_URL', 'GSC_SA_JSON', 'GSC_MIN_INTERVAL', 'GSC_LAST_SITEMAP', 'GSC_SD_AUTO', 'GSC_SCAN'];
+    const CONFIG = ['GSC_SITE_URL', 'GSC_SITEMAP_URL', 'GSC_SA_JSON', 'GSC_MIN_INTERVAL', 'GSC_LAST_SITEMAP', 'GSC_SD_AUTO', 'GSC_SCAN', 'GSC_PSI_KEY', 'GSC_CRON_TOKEN', 'GSC_REPORT_EMAIL'];
 
     public function __construct()
     {
         $this->name = 'gsc_sync';
         $this->tab = 'seo';
-        $this->version = '1.3.0';
+        $this->version = '1.4.0';
         $this->author = 'Dynamic';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.8', 'max' => '9.99.99'];
@@ -54,7 +59,8 @@ class Gsc_Sync extends Module
         }
         return $ok && $this->registerHook('displayHeader') && $this->runSql(__DIR__ . '/sql/install.php')
             && Configuration::updateValue('GSC_MIN_INTERVAL', 60)
-            && Configuration::updateValue('GSC_SD_AUTO', 1);
+            && Configuration::updateValue('GSC_SD_AUTO', 1)
+            && Configuration::updateValue('GSC_CRON_TOKEN', bin2hex(random_bytes(16)));
     }
 
     /** Keeps the log table; removes only the settings (and with them the stored key). */
@@ -91,9 +97,19 @@ class Gsc_Sync extends Module
             $notice = $this->runAudit();
         } elseif (Tools::isSubmit('r404_action')) {
             $notice = $this->handle404Action();
+        } elseif (Tools::isSubmit('save_psi_key')) {
+            $notice = $this->savePsiKey();
+        } elseif (Tools::isSubmit('psi_run')) {
+            $notice = $this->runPsi();
+        } elseif (Tools::isSubmit('idx_run')) {
+            $notice = $this->runIndexCheck();
+        } elseif (Tools::isSubmit('digest_save')) {
+            $notice = $this->saveDigest();
+        } elseif (Tools::isSubmit('digest_send')) {
+            $notice = $this->sendDigestNow();
         }
         $baseUrl = $this->context->link->getAdminLink('AdminModules', true, [], ['configure' => $this->name]);
-        return $notice . $this->auditPanel($baseUrl) . $this->panel404($baseUrl) . $this->settingsForm($baseUrl) . $this->logTable();
+        return $notice . $this->auditPanel($baseUrl) . $this->speedPanel($baseUrl) . $this->panel404($baseUrl) . $this->digestPanel($baseUrl) . $this->settingsForm($baseUrl) . $this->logTable();
     }
 
     private function saveSettings(): string
@@ -152,21 +168,38 @@ class Gsc_Sync extends Module
             @set_time_limit(180);
         }
         try {
-            $insights = $this->isConfigured() ? new GscInsights($this->client(), (string) Configuration::get('GSC_SITE_URL')) : null;
-            $report = (new SeoAuditor($this->context, null, $insights))->run();
-            Db::getInstance()->execute('REPLACE INTO `' . _DB_PREFIX_ . "gsc_sync_report` (id_report, data) VALUES (1, '"
-                . pSQL(json_encode($report, JSON_UNESCAPED_UNICODE), true) . "')");
+            $this->performAudit();
             return '<div class="alert alert-success">Análisis completado.</div>';
         } catch (Throwable $e) {
             return '<div class="alert alert-danger">No se pudo completar el análisis: ' . $this->h($e->getMessage()) . '</div>';
         }
     }
 
-    private function lastReport(): ?array
+    /** Runs the audit (with Search Console data if connected) and stores it as the last report. */
+    private function performAudit(): array
     {
-        $raw = Db::getInstance()->getValue('SELECT data FROM `' . _DB_PREFIX_ . 'gsc_sync_report` WHERE id_report = 1');
+        $insights = $this->isConfigured() ? new GscInsights($this->client(), (string) Configuration::get('GSC_SITE_URL')) : null;
+        $report = (new SeoAuditor($this->context, null, $insights))->run();
+        $this->saveBlob(1, $report);
+        return $report;
+    }
+
+    private function saveBlob(int $id, array $data): void
+    {
+        Db::getInstance()->execute('REPLACE INTO `' . _DB_PREFIX_ . 'gsc_sync_report` (id_report, data) VALUES (' . $id . ", '"
+            . pSQL(json_encode($data, JSON_UNESCAPED_UNICODE), true) . "')");
+    }
+
+    private function loadBlob(int $id): ?array
+    {
+        $raw = Db::getInstance()->getValue('SELECT data FROM `' . _DB_PREFIX_ . 'gsc_sync_report` WHERE id_report = ' . $id);
         $data = $raw ? json_decode($raw, true) : null;
         return is_array($data) ? $data : null;
+    }
+
+    private function lastReport(): ?array
+    {
+        return $this->loadBlob(1);
     }
 
     private function auditPanel(string $action): string
@@ -177,8 +210,183 @@ class Gsc_Sync extends Module
             . 'Añadir automáticamente los datos estructurados y etiquetas Open Graph que falten '
             . '<span class="text-muted">(solo los que el análisis no encuentre ya en el tema, para no duplicarlos)</span></label></div>'
             . '<button class="btn btn-primary" type="submit" name="run_audit" value="1">Analizar ahora</button> '
+            . '<button class="btn btn-default" type="submit" name="idx_run" value="1" title="Pregunta a Google si sus páginas clave están indexadas">Comprobar indexación</button> '
             . '<span class="text-muted">Revisa el catálogo y abre unas pocas páginas de la tienda. Vuelve a analizar si cambias de tema.</span>'
             . '</form><hr>' . SeoReportView::render($this->lastReport()) . '</div>';
+    }
+
+    // ---- Speed (PageSpeed Insights) ----------------------------------------
+
+    private function psiKey(): string
+    {
+        try {
+            return GscSecret::decrypt((string) Configuration::get('GSC_PSI_KEY'), $this->secretKey());
+        } catch (RuntimeException $e) {
+            return '';
+        }
+    }
+
+    private function savePsiKey(): string
+    {
+        $key = trim((string) Tools::getValue('psi_key'));
+        if ($key === '') {
+            return '<div class="alert alert-info">No has escrito ninguna clave: se conserva la actual.</div>';
+        }
+        if (!preg_match('/^[A-Za-z0-9_\-]{20,100}$/', $key)) {
+            return '<div class="alert alert-danger">La clave de API no tiene un formato válido. No se ha guardado.</div>';
+        }
+        Configuration::updateValue('GSC_PSI_KEY', GscSecret::encrypt($key, $this->secretKey()));
+        return '<div class="alert alert-success">Clave de PageSpeed guardada.</div>';
+    }
+
+    /** Measures home, a product and a category on mobile. Google opens the public page, so the shop must be reachable. */
+    private function runPsi(): string
+    {
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(300);
+        }
+        $urls = array_intersect_key((new SeoAuditor($this->context))->sampleUrls(), ['home' => 1, 'product' => 1, 'category' => 1]);
+        $client = new PsiClient($this->psiKey());
+        $pages = [];
+        foreach ($urls as $kind => $url) {
+            try {
+                $pages[$kind] = $client->run($url, 'mobile');
+            } catch (Throwable $e) {
+                $pages[$kind] = ['error' => $e->getMessage()];
+            }
+        }
+        $this->saveBlob(3, ['measured' => date('Y-m-d H:i'), 'urls' => $urls, 'pages' => $pages]);
+        $failed = count(array_filter($pages, function ($p) { return isset($p['error']); }));
+        return $failed === count($pages)
+            ? '<div class="alert alert-danger">No se pudo medir ninguna página: ' . $this->h((string) reset($pages)['error']) . '</div>'
+            : '<div class="alert alert-success">Velocidad medida. Vuelve a pulsar «Analizar ahora» para incluirla en las recomendaciones.</div>';
+    }
+
+    private function speedPanel(string $action): string
+    {
+        $has = $this->psiKey() !== '';
+        return '<div class="panel"><h3>Velocidad (Core Web Vitals)</h3>'
+            . '<form method="post" action="' . $this->h($action) . '" class="form-inline" style="margin-bottom:12px">'
+            . '<input class="form-control" type="password" autocomplete="off" name="psi_key" style="width:280px" placeholder="'
+            . ($has ? 'Clave de API guardada (vacío = conservar)' : 'Clave de API de PageSpeed (opcional)') . '"> '
+            . '<button class="btn btn-default" name="save_psi_key" value="1">Guardar clave</button> '
+            . '<button class="btn btn-primary" name="psi_run" value="1">Medir velocidad ahora</button></form>'
+            . '<p class="text-muted" style="font-size:12px">Funciona sin clave, pero Google limita mucho las peticiones; una clave gratuita (Google Cloud → API «PageSpeed Insights») evita los errores de cuota. '
+            . 'Google abre las páginas desde internet: no funciona en tiendas en mantenimiento o con contraseña.</p>'
+            . PsiView::render($this->loadBlob(3)) . '</div>';
+    }
+
+    // ---- Index status (URL Inspection) ---------------------------------------
+
+    private function runIndexCheck(): string
+    {
+        if (!$this->isConfigured()) {
+            return '<div class="alert alert-warning">Primero configura la conexión con Search Console (más abajo).</div>';
+        }
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(180);
+        }
+        $urls = (new SeoAuditor($this->context))->sampleUrls();
+        unset($urls['contact']);
+        $labels = [];
+        foreach ($urls as $kind => $url) {
+            $labels[$url] = TechRules::KIND_NAMES[$kind] ?? $kind;
+        }
+        $db = Db::getInstance();
+        $shop = (int) $this->context->shop->id;
+        $lang = (int) Configuration::get('PS_LANG_DEFAULT');
+        foreach ($db->executeS('SELECT id_product FROM `' . _DB_PREFIX_ . "product_shop` WHERE id_shop = $shop AND active = 1
+            AND visibility IN ('both','catalog') ORDER BY date_upd DESC LIMIT 6") ?: [] as $r) {
+            $u = $this->context->link->getProductLink((int) $r['id_product'], null, null, null, $lang, $shop);
+            $labels[$u] = $labels[$u] ?? 'Producto reciente #' . (int) $r['id_product'];
+        }
+        $important = ['Inicio', 'Categoría', 'Producto'];
+        $client = $this->client();
+        $site = (string) Configuration::get('GSC_SITE_URL');
+        $results = [];
+        foreach ($labels as $url => $label) {
+            try {
+                $results[$label] = $client->inspectUrl($site, $url) + ['url' => $url, 'important' => in_array($label, $important, true)];
+            } catch (Throwable $e) {
+                $results[$label] = ['error' => $e->getMessage(), 'url' => $url];
+                if (strpos($e->getMessage(), '403') !== false || strpos($e->getMessage(), '401') !== false) {
+                    break; // permission problem: no point asking for the rest
+                }
+            }
+        }
+        $this->saveBlob(4, ['measured' => date('Y-m-d H:i'), 'results' => $results]);
+        $errors = array_filter($results, function ($r) { return isset($r['error']); });
+        if (count($errors) === count($results)) {
+            return '<div class="alert alert-danger">No se pudo comprobar la indexación: ' . $this->h((string) reset($errors)['error']) . '</div>';
+        }
+        return '<div class="alert alert-success">Indexación comprobada (' . (count($results) - count($errors)) . ' páginas). Pulsa «Analizar ahora» para ver las recomendaciones.</div>';
+    }
+
+    // ---- Weekly report -------------------------------------------------------
+
+    private function cronUrl(): string
+    {
+        return $this->context->link->getModuleLink($this->name, 'cron', ['token' => (string) Configuration::get('GSC_CRON_TOKEN')]);
+    }
+
+    private function saveDigest(): string
+    {
+        $email = trim((string) Tools::getValue('report_email'));
+        if ($email !== '' && !Validate::isEmail($email)) {
+            return '<div class="alert alert-danger">El email no es válido.</div>';
+        }
+        Configuration::updateValue('GSC_REPORT_EMAIL', $email);
+        return '<div class="alert alert-success">' . ($email === '' ? 'Informe semanal desactivado.' : 'Destinatario guardado.') . '</div>';
+    }
+
+    private function sendDigestNow(): string
+    {
+        try {
+            return '<div class="alert alert-info">' . $this->h($this->runScheduledReport()) . '</div>';
+        } catch (Throwable $e) {
+            return '<div class="alert alert-danger">' . $this->h($e->getMessage()) . '</div>';
+        }
+    }
+
+    /** Audits, compares with the previous report and emails the summary. Called by the cron URL and the test button. */
+    public function runScheduledReport(): string
+    {
+        $to = (string) Configuration::get('GSC_REPORT_EMAIL');
+        if ($to === '') {
+            return 'Sin destinatario: indica un email en el panel «Informe semanal».';
+        }
+        $prev = $this->loadBlob(1);
+        $report = $this->performAudit();
+        $d = DigestBuilder::build($report, $prev, (string) Configuration::get('PS_SHOP_NAME'), 'Módulos → Search Dimension en el panel de administración');
+        $lang = (int) Configuration::get('PS_LANG_DEFAULT');
+        $dir = __DIR__ . '/mails/';
+        $iso = (string) Language::getIsoById($lang);
+        if ($iso !== '' && !is_dir($dir . $iso)) { // PrestaShop wants a template per language: reuse the English one
+            @mkdir($dir . $iso, 0755, true);
+            foreach (['html', 'txt'] as $ext) {
+                @copy($dir . 'en/gsc_digest.' . $ext, $dir . $iso . '/gsc_digest.' . $ext);
+            }
+        }
+        $sent = Mail::Send($lang, 'gsc_digest', $d['subject'], ['{report}' => $d['html'], '{report_txt}' => $d['text']], $to,
+            null, null, null, null, null, $dir, false, (int) $this->context->shop->id);
+        if (!$sent) {
+            throw new RuntimeException('PrestaShop no pudo enviar el email: revisa la configuración de correo (Parámetros avanzados → E-mail).');
+        }
+        return 'Informe enviado a ' . $to . ' (puntuación ' . $report['score'] . '/100).';
+    }
+
+    private function digestPanel(string $action): string
+    {
+        $url = $this->cronUrl();
+        return '<div class="panel"><h3>Informe semanal por email</h3>'
+            . '<form method="post" action="' . $this->h($action) . '" class="form-inline">'
+            . '<input class="form-control" style="width:280px" type="email" name="report_email" placeholder="tu@email.com" value="' . $this->h((string) Configuration::get('GSC_REPORT_EMAIL')) . '"> '
+            . '<button class="btn btn-default" name="digest_save" value="1">Guardar</button> '
+            . '<button class="btn btn-default" name="digest_send" value="1">Enviar ahora</button></form>'
+            . '<p class="text-muted" style="font-size:12px;margin-top:10px">Resume la puntuación, los problemas nuevos y resueltos y los clics de Search Console. Para que se envíe solo, programa una tarea (cron) en tu hosting, '
+            . 'por ejemplo cada lunes a las 8:00:</p>'
+            . '<pre style="font-size:11px;white-space:pre-wrap">0 8 * * 1 curl -s "' . $this->h($url) . '" &gt; /dev/null</pre>'
+            . '<p class="text-muted" style="font-size:12px">La dirección lleva un código secreto: no la compartas.</p></div>';
     }
 
     // ---- 404 monitor ---------------------------------------------------------
