@@ -1,0 +1,74 @@
+# Search Dimension (carpeta `gsc_sync`) – PrestaShop 1.7.8, 8 y 9
+
+Mantiene informado a Google Search Console y audita el SEO de la tienda.
+
+## Fase 1 – Sitemap y aviso a Google
+- Sitemap propio con la fecha real de modificación (`lastmod`) de productos y categorías:
+  `index.php?fc=module&module=gsc_sync&controller=sitemap`. Las páginas CMS no tienen fecha y no llevan `lastmod`.
+- Al guardar un producto, categoría o página CMS se reenvía el sitemap a Search Console (mínimo N minutos entre envíos).
+- Botones «Probar conexión» y «Enviar sitemap ahora». Registro de envíos.
+
+## Fase 2 – Auditoría SEO con recomendaciones
+Botón «Analizar ahora». Cada problema indica **qué falla, por qué importa, cómo arreglarlo, prioridad y páginas afectadas**.
+- **Contenido (todo el catálogo):** productos sin imagen, títulos duplicados o fuera de 20–60 caracteres, meta descripciones
+  que faltan, repetidas o fuera de 70–160, fichas y categorías con poco texto.
+- **Técnico (páginas de muestra: inicio, categoría, producto, página CMS y contacto):** noindex, título, canonical, H1,
+  imágenes sin alt, Open Graph, `robots.txt` (bloqueo total, sin sitemap).
+- **Datos estructurados:** detecta JSON-LD y microdatos ya presentes (Product, Offer, BreadcrumbList, Organization,
+  WebSite, LocalBusiness) y si están incompletos.
+- **Puntuación:** 100 − 12 por problema de prioridad alta − 5 por media − 1 por baja (cada tipo de problema cuenta una vez).
+- **Añadir lo que falta** (interruptor, activado por defecto): solo los tipos que el análisis no encontró en el tema, con datos reales
+  (sin valoraciones inventadas): Product+Offer, BreadcrumbList, Organization, WebSite, LocalBusiness (tiendas físicas, con horario)
+  y las etiquetas Open Graph que falten. Sin análisis previo no se añade nada. Si cambias de tema, vuelve a analizar.
+- Las peticiones del análisis llevan `?gsc_scan=1`, que desactiva la inserción del módulo para no ver su propio marcado.
+- El análisis revisa hasta 20.000 fichas por tipo.
+
+## Fase 3 (parte 1) – Datos de Search Console y recomendaciones de contenido
+Si la conexión está configurada, «Analizar ahora» descarga los últimos 28 días de Search Console (con un retraso de 3 días, que es lo que tarda Google)
+y los compara con los 28 anteriores. Se muestran clics, impresiones, CTR y posición media con su variación, y las principales búsquedas y páginas. Recomendaciones:
+- **Primera página con pocos clics:** posición 1–10 y CTR menos de la mitad de lo normal para esa posición (reescribir título y descripción).
+- **A un paso de la primera página:** posiciones 9–20.
+- **La búsqueda principal no está en el título** de la página (solo páginas de la tienda).
+- **Canibalización:** varias páginas compiten por la misma búsqueda.
+- **Páginas que Google no ha mostrado** en 28 días (productos y categorías).
+- **Caída de clics** de más del 25 % frente al periodo anterior.
+Se analizan las 5.000 combinaciones búsqueda-página con más impresiones. Si Search Console falla, el resto de la auditoría sigue funcionando.
+
+## Fase 3 (parte 2) – Monitor de 404 y redirecciones
+- Registra las URLs inexistentes que reciben visitas (visitas, última vez, y si llegan desde un enlace de otra web). Ignora el ruido de bots
+  (`wp-login`, `.env`, imágenes, etc.) y guarda como máximo 5.000 URLs; las que no tienen redirección se borran a los 90 días.
+- Panel «Monitor de 404»: las URLs con enlaces externos y más visitas salen primero. Para cada una, **redirigir** (301 permanente o 302 temporal) a una
+  ruta de la tienda, **marcar como eliminada (410)** o **ignorar**. El destino se sugiere por parecido entre la URL antigua y los productos y categorías activos.
+- Solo se admiten destinos de esta tienda (ruta o URL del mismo dominio), nunca de otras webs.
+- La auditoría incluye un problema «Páginas que dan error 404 y reciben visitas» (prioridad alta si hay enlaces externos) con su recomendación.
+- Funciona en cualquier página que devuelva 404, también un producto desactivado.
+
+## Fase 3 (parte 3) – Velocidad, indexación, estructura e informe semanal
+- **Velocidad (Core Web Vitals):** «Medir velocidad ahora» pasa inicio, un producto y una categoría por Google PageSpeed Insights (móvil). Muestra puntuación, LCP, CLS e INP
+  (datos reales de usuarios si Google los tiene; si no, de laboratorio, con TBT en lugar de INP) y las mejoras de mayor ahorro. Funciona sin clave, pero Google limita
+  mucho las peticiones: una clave de API gratuita (se guarda cifrada) evita los errores de cuota. La tienda debe ser pública.
+- **Indexación:** «Comprobar indexación» pregunta a Google (URL Inspection API) por las páginas clave y las 6 últimas fichas: si están indexadas y por qué no, bloqueos de
+  robots.txt y canonical que Google no respeta. Cuota de Google: 2.000 consultas al día; cada pulsación usa unas 10.
+- **Canonical y filtros:** comprueba que las URLs ordenadas o filtradas no se indexen como duplicadas y que `robots.txt` las bloquee.
+- **Estructura:** productos que no están en ninguna categoría activa y categorías activas vacías.
+- **Informe semanal por email:** resumen de puntuación, problemas nuevos y resueltos, clics de Search Console y prioridades altas. Se envía con el correo de PrestaShop
+  (Parámetros avanzados → E-mail). Para que sea automático, programa en el hosting una tarea (cron) con la dirección que muestra el panel (lleva un código secreto).
+- Velocidad e indexación se miden con sus botones (son lentas) y la auditoría usa el último resultado, indicando la fecha de la medición.
+
+## Pendiente
+Nada previsto. Ideas: enlaces internos sugeridos a partir de Search Console, varias tiendas (multitienda), informe en PDF.
+
+## Puesta en marcha
+1. En Google Cloud: crear una cuenta de servicio y activar la API «Google Search Console». Descargar su JSON.
+2. En Search Console → Configuración → Usuarios y permisos: añadir el email de la cuenta como **propietario**.
+3. Pegar el JSON en el módulo. Se guarda cifrado con la clave de cookies de PrestaShop
+   (si esa clave cambia, hay que volver a pegarlo).
+4. «Probar conexión».
+
+## Compatibilidad
+- PrestaShop **1.7.8** (PHP 7.1–7.4), **8.x** y **9.x** (PHP 8.1–8.4). El código se ha comprobado con PHPCompatibility para PHP 7.1–8.4.
+- La clave de Google se cifra con la clave de cookies de la tienda (`_COOKIE_KEY_`).
+- Nombre, dirección y horario de las tiendas físicas se leen de `store_lang` si existe y de `store` en caso contrario.
+
+## Tests
+`php tests/GscClientTest.php` · `php tests/GscSitemapTest.php` · `php tests/SeoAuditTest.php` · `php tests/GscInsightsTest.php` · `php tests/Monitor404Test.php` · `php tests/PsiTest.php` · `php tests/ReportsTest.php` · `php tests/ModuleWiringTest.php` (sin PrestaShop)
