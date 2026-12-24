@@ -27,14 +27,14 @@ class Canal_Meta extends Module
         $this->name = 'canal_meta';
         $this->tab = 'others';
         $this->version = '1.1.0';
-        $this->author = 'TBD';
+        $this->author = 'Dynamic';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.0', 'max' => '8.99.99'];
         $this->bootstrap = true;
 
         parent::__construct();
 
-        $this->displayName = 'Insights';
+        $this->displayName = 'Analyst Dimension';
         $this->description = 'Additional insights for your store.';
     }
 
@@ -76,7 +76,7 @@ class Canal_Meta extends Module
         try {
             $body = MetaDashboard::render($baseUrl, $from, $to, $campaign);
         } catch (Throwable $e) {
-            $body = '<div class="alert alert-danger"><strong>Insights: error al cargar el panel.</strong><br>'
+            $body = '<div class="alert alert-danger"><strong>Analyst Dimension: error al cargar el panel.</strong><br>'
                 . htmlspecialchars(get_class($e) . ': ' . $e->getMessage(), ENT_QUOTES, 'UTF-8') . '</div>';
         }
 
