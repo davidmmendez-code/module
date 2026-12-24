@@ -132,6 +132,23 @@ class Attribution extends Module
                   AND NOT (CONCAT(c.firstname, ' ', c.lastname) REGEXP '(^|[^[:alpha:]])test([^[:alpha:]]|$)')
                  THEN 1 ELSE 0 END"
         );
+
+        // Countable shop orders the module never recorded: add them so the totals match the shop.
+        // Their origin is unknown, so they show as "no visit" (channel sin_sesion).
+        Db::getInstance()->execute(
+            "INSERT IGNORE INTO `{$p}attribution_order`
+                (id_order, id_customer, id_session, first_channel, last_channel, touchpoints, total_price, valid, date_add)
+             SELECT o.id_order, o.id_customer, '', 'direct', 'direct', '[]',
+                    ROUND(o.total_paid_tax_incl / CASE WHEN o.conversion_rate > 0 THEN o.conversion_rate ELSE 1 END, 6),
+                    CASE WHEN o.current_state IN ($states)
+                          AND NOT (CONCAT(c.firstname, ' ', c.lastname) REGEXP '(^|[^[:alpha:]])test([^[:alpha:]]|$)')
+                         THEN 1 ELSE 0 END,
+                    o.date_add
+             FROM `{$p}orders` o
+             LEFT JOIN `{$p}attribution_order` a ON a.id_order = o.id_order
+             LEFT JOIN `{$p}customer` c ON c.id_customer = o.id_customer
+             WHERE a.id_order IS NULL AND o.current_state IN ($states)"
+        );
     }
 
     /** Deletes every recorded visit and order. Only runs when the user typed BORRAR. */
