@@ -18,6 +18,7 @@ class AttributionDashboard
         'affiliate' => 'Afiliados',
         'campaign_other' => 'Campañas (otras)',
         'direct' => 'Directo',
+        'sin_origen' => 'Sin origen',
         'sin_sesion' => 'Sin visita (cookies)',
     ];
 

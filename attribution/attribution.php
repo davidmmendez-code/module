@@ -28,7 +28,7 @@ class Attribution extends Module
     {
         $this->name = 'attribution';
         $this->tab = 'analytics_stats';
-        $this->version = '0.3.1';
+        $this->version = '0.3.2';
         $this->author = 'TBD';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.0', 'max' => '8.99.99'];
@@ -143,7 +143,7 @@ class Attribution extends Module
         Db::getInstance()->execute(
             "INSERT IGNORE INTO `{$p}attribution_order`
                 (id_order, id_customer, id_session, first_channel, last_channel, touchpoints, total_price, total_excl, products_excl, valid, date_add)
-             SELECT o.id_order, o.id_customer, '', 'direct', 'direct', '[]',
+             SELECT o.id_order, o.id_customer, '', 'sin_origen', 'sin_origen', '[]',
                     ROUND(o.total_paid_tax_incl / CASE WHEN o.conversion_rate > 0 THEN o.conversion_rate ELSE 1 END, 6),
                     ROUND(o.total_paid_tax_excl / CASE WHEN o.conversion_rate > 0 THEN o.conversion_rate ELSE 1 END, 6),
                     ROUND((o.total_paid_tax_excl - o.total_shipping_tax_excl) / CASE WHEN o.conversion_rate > 0 THEN o.conversion_rate ELSE 1 END, 6),
@@ -201,7 +201,6 @@ class Attribution extends Module
                  INNER JOIN `{$p}guest` g ON g.id_guest = c.id_guest
                  WHERE g.id_customer = " . (int) $o['id_customer'] . "
                    AND cs.date_add <= '$when'
-                   AND cs.date_add >= DATE_SUB('$when', INTERVAL 30 DAY)
                  ORDER BY cs.date_add ASC"
             ) ?: [];
 
@@ -259,7 +258,7 @@ class Attribution extends Module
             . '<button type="submit" class="btn btn-default btn-sm">Borrar todos los datos</button>'
             . '</form>'
             . '<form method="post" action="' . $action . '" style="padding:0 0 12px">'
-            . '<p style="font-size:12px;color:#6b7280">Busca el origen de los pedidos sin visita en las conexiones registradas por PrestaShop (pestaña Fuentes), de los 30 días anteriores a cada compra.</p>'
+            . '<p style="font-size:12px;color:#6b7280">Busca el origen de los pedidos sin visita en las conexiones registradas por PrestaShop (pestaña Fuentes), de todo el historial anterior a cada compra.</p>'
             . '<input type="hidden" name="recover_sources" value="1">'
             . '<button type="submit" class="btn btn-default btn-sm">Recuperar orígenes</button>'
             . '</form></details>';
