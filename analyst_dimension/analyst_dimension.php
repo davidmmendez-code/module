@@ -67,11 +67,19 @@ class Analyst_Dimension extends Module
         foreach (['order', 'visit', 'cart'] as $table) {
             $old = $oldPrefix . $table;
             $new = $newPrefix . $table;
-            $hasOld = (bool) $db->executeS("SHOW TABLES LIKE '$old'");
-            $hasNew = (bool) $db->executeS("SHOW TABLES LIKE '$new'");
-            if ($hasOld && !$hasNew) {
-                $db->execute("RENAME TABLE `$old` TO `$new`");
+            if (!$db->executeS("SHOW TABLES LIKE '$old'")) {
+                continue;
             }
+            if ($db->executeS("SHOW TABLES LIKE '$new'")) {
+                // An empty table left by an earlier install must not hide the real data.
+                $newRows = (int) $db->getValue("SELECT COUNT(*) FROM `$new`");
+                $oldRows = (int) $db->getValue("SELECT COUNT(*) FROM `$old`");
+                if ($newRows > 0 || $oldRows === 0) {
+                    continue;
+                }
+                $db->execute("DROP TABLE `$new`");
+            }
+            $db->execute("RENAME TABLE `$old` TO `$new`");
         }
     }
 
@@ -90,6 +98,7 @@ class Analyst_Dimension extends Module
     /** Configure page: the Meta dashboard plus a confirmed data reset. */
     public function getContent()
     {
+        $this->renameLegacyTables();
         $notice = Tools::isSubmit('purge_data') ? $this->purgeData() : '';
         $from = (string) Tools::getValue('from', date('Y-m-d', strtotime('-29 days')));
         $to = (string) Tools::getValue('to', date('Y-m-d'));
