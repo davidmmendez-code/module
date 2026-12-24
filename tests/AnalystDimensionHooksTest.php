@@ -1,7 +1,7 @@
 <?php
 /**
- * Run with: php tests/CanalMetaHooksTest.php
- * Loads Canal Meta with minimal PrestaShop stubs and checks that only Meta traffic is stored,
+ * Run with: php tests/AnalystDimensionHooksTest.php
+ * Loads Analyst Dimension with minimal PrestaShop stubs and checks that only Meta traffic is stored,
  * that hooks never throw when the database fails, and that orders link through the cart.
  */
 define('_PS_VERSION_', '1.7.8.6');
@@ -73,7 +73,7 @@ class Context
     public static function getContext() { return self::$instance ??= new self(); }
 }
 
-require __DIR__ . '/../canal_meta/canal_meta.php';
+require __DIR__ . '/../analyst_dimension/analyst_dimension.php';
 
 $failures = 0;
 $check = function (string $name, bool $ok) use (&$failures) {
@@ -96,13 +96,13 @@ $written = function (string $needle): bool {
     return false;
 };
 
-$module = new Canal_Meta();
+$module = new Analyst_Dimension();
 $ctx = Context::getContext();
 
 Db::$fail = false; Db::$log = [];
 $visit(['utm_source' => 'facebook', 'utm_medium' => 'cpc', 'utm_campaign' => 'verano', 'utm_content' => 'anuncio1']);
 $check('Meta visit: no exception', $run(fn() => $module->hookDisplayHeader([])));
-$check('Meta visit: visit stored', in_array('canal_meta_visit', Db::$log, true));
+$check('Meta visit: visit stored', in_array('analyst_dimension_visit', Db::$log, true));
 
 Db::$log = [];
 $visit(['utm_source' => 'google', 'utm_medium' => 'cpc']);
@@ -119,7 +119,7 @@ $visit(['utm_source' => 'facebook', 'utm_medium' => 'cpc', 'utm_campaign' => 've
 $module->hookDisplayHeader([]);
 $ctx->cart = (object) ['id' => 55];
 $module->hookDisplayHeader([]);
-$check('cart linked to Meta visit', in_array('canal_meta_cart', Db::$log, true));
+$check('cart linked to Meta visit', in_array('analyst_dimension_cart', Db::$log, true));
 $ctx->cart = null;
 
 Db::$log = [];
@@ -127,21 +127,21 @@ $ctx->cookie = new FakeCookie(); // no cookie at all: gateway callback
 $order = new Order();
 $order->id_cart = 55;
 $check('order without cookie: no exception', $run(fn() => $module->hookActionValidateOrder(['order' => $order, 'cart' => (object) ['id' => 55]])));
-$check('order without cookie: cart lookup performed', $written('canal_meta_cart'));
+$check('order without cookie: cart lookup performed', $written('analyst_dimension_cart'));
 
 Db::$log = [];
 $visit(['utm_source' => 'facebook', 'utm_medium' => 'cpc', 'utm_campaign' => 'verano']);
 $module->hookDisplayHeader([]);
 Db::$log = [];
 $module->hookActionValidateOrder(['order' => new Order()]);
-$check('Meta order: recorded', in_array('canal_meta_order', Db::$log, true));
+$check('Meta order: recorded', in_array('analyst_dimension_order', Db::$log, true));
 
 Db::$log = [];
 $visit(['utm_source' => 'google']);
 $module->hookDisplayHeader([]);
 Db::$log = [];
 $module->hookActionValidateOrder(['order' => new Order()]);
-$check('non-Meta order: not recorded', !in_array('canal_meta_order', Db::$log, true));
+$check('non-Meta order: not recorded', !in_array('analyst_dimension_order', Db::$log, true));
 
 Db::$fail = true;
 $check('order, DB down: no exception reaches checkout', $run(fn() => $module->hookActionValidateOrder(['order' => new Order()])));
@@ -154,7 +154,7 @@ $module->hookDisplayHeader([]);
 $_GET = ['utm_source' => 'facebook', 'utm_medium' => 'cpc', 'utm_campaign' => 'retargeting'];
 $module->hookDisplayHeader([]);
 $module->hookActionValidateOrder(['order' => new Order()]);
-$row = Db::$inserted['canal_meta_order'] ?? [];
+$row = Db::$inserted['analyst_dimension_order'] ?? [];
 $check('journey stored as google_ads > meta_ads', ($row['journey'] ?? '') === 'google_ads > meta_ads');
 
 echo $failures === 0 ? "\nAll tests passed.\n" : "\n$failures test(s) failed.\n";

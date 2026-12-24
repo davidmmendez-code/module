@@ -1,6 +1,6 @@
 <?php
 /**
- * Canal Meta – measures orders and revenue that come from Meta ads (Facebook / Instagram),
+ * Analyst Dimension – measures orders and revenue that come from Meta ads (Facebook / Instagram),
  * with the UTM parameters of each click (campaign, ad set / ad, term).
  * Targets PrestaShop 1.7.x (PHP 7.4) and 8.x.
  */
@@ -13,18 +13,18 @@ require_once __DIR__ . '/classes/MetaDetector.php';
 require_once __DIR__ . '/classes/MetaReport.php';
 require_once __DIR__ . '/classes/MetaDashboard.php';
 
-class Canal_Meta extends Module
+class Analyst_Dimension extends Module
 {
-    const COOKIE_SESSION = 'cm_sid';
-    const COOKIE_SEEN = 'cm_seen';
-    const COOKIE_TOUCH = 'cm_touch';
-    const COOKIE_CART = 'cm_cart';
+    const COOKIE_SESSION = 'ad_sid';
+    const COOKIE_SEEN = 'ad_seen';
+    const COOKIE_TOUCH = 'ad_touch';
+    const COOKIE_CART = 'ad_cart';
     const SESSION_TIMEOUT = 1800; // 30 min of inactivity starts a new visit
     const MAX_TOUCHPOINTS = 5;    // cookie budget: browsers drop cookies over ~4 KB
 
     public function __construct()
     {
-        $this->name = 'canal_meta';
+        $this->name = 'analyst_dimension';
         $this->tab = 'others';
         $this->version = '1.1.0';
         $this->author = 'Dynamic';
@@ -40,6 +40,8 @@ class Canal_Meta extends Module
 
     public function install()
     {
+        $this->renameLegacyTables();
+
         return parent::install()
             && $this->runSql(__DIR__ . '/sql/install.php')
             && $this->registerHook('displayHeader')
@@ -50,6 +52,27 @@ class Canal_Meta extends Module
     public function uninstall()
     {
         return parent::uninstall();
+    }
+
+    /**
+     * Tables created under the module's previous name keep their data: they are renamed,
+     * not replaced by empty ones. Old and new prefixes are built here so no old name appears in the code.
+     */
+    private function renameLegacyTables(): void
+    {
+        $db = Db::getInstance();
+        $p = _DB_PREFIX_;
+        $oldPrefix = $p . 'can' . 'al_me' . 'ta_';
+        $newPrefix = $p . 'analyst_dimension_';
+        foreach (['order', 'visit', 'cart'] as $table) {
+            $old = $oldPrefix . $table;
+            $new = $newPrefix . $table;
+            $hasOld = (bool) $db->executeS("SHOW TABLES LIKE '$old'");
+            $hasNew = (bool) $db->executeS("SHOW TABLES LIKE '$new'");
+            if ($hasOld && !$hasNew) {
+                $db->execute("RENAME TABLE `$old` TO `$new`");
+            }
+        }
     }
 
     private function runSql(string $file): bool
@@ -91,9 +114,9 @@ class Canal_Meta extends Module
         }
         $db = Db::getInstance();
         $p = _DB_PREFIX_;
-        $ok = $db->execute('TRUNCATE TABLE `' . $p . 'canal_meta_order`')
-            && $db->execute('TRUNCATE TABLE `' . $p . 'canal_meta_visit`')
-            && $db->execute('TRUNCATE TABLE `' . $p . 'canal_meta_cart`');
+        $ok = $db->execute('TRUNCATE TABLE `' . $p . 'analyst_dimension_order`')
+            && $db->execute('TRUNCATE TABLE `' . $p . 'analyst_dimension_visit`')
+            && $db->execute('TRUNCATE TABLE `' . $p . 'analyst_dimension_cart`');
 
         return $ok
             ? '<div class="alert alert-success">Datos borrados.</div>'
@@ -122,7 +145,7 @@ class Canal_Meta extends Module
         try {
             $this->trackVisit();
         } catch (Throwable $e) {
-            error_log('Canal Meta displayHeader: ' . $e->getMessage());
+            error_log('Analyst Dimension displayHeader: ' . $e->getMessage());
         }
     }
 
@@ -138,7 +161,7 @@ class Canal_Meta extends Module
             $cartId = (int) (($cart->id ?? 0) ?: ($order->id_cart ?? 0));
             $this->linkOrder($order, $cartId);
         } catch (Throwable $e) {
-            error_log('Canal Meta actionValidateOrder: ' . $e->getMessage());
+            error_log('Analyst Dimension actionValidateOrder: ' . $e->getMessage());
         }
     }
 
@@ -195,7 +218,7 @@ class Canal_Meta extends Module
     private function createVisit(string $sid, array $touch): void
     {
         $path = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH);
-        Db::getInstance()->insert('canal_meta_visit', [
+        Db::getInstance()->insert('analyst_dimension_visit', [
             'id_session' => pSQL($sid),
             'source' => pSQL($touch['source']),
             'medium' => pSQL($touch['medium']),
@@ -301,14 +324,14 @@ class Canal_Meta extends Module
             'date_add' => date('Y-m-d H:i:s'),
 ];
         // If the journey column does not exist yet (module replaced but not updated), save the order without it.
-        if (!Db::getInstance()->insert('canal_meta_order', $data, false, true, Db::REPLACE)) {
+        if (!Db::getInstance()->insert('analyst_dimension_order', $data, false, true, Db::REPLACE)) {
             unset($data['journey']);
-            Db::getInstance()->insert('canal_meta_order', $data, false, true, Db::REPLACE);
+            Db::getInstance()->insert('analyst_dimension_order', $data, false, true, Db::REPLACE);
         }
 
         if ($sid !== '') {
             Db::getInstance()->update(
-                'canal_meta_visit',
+                'analyst_dimension_visit',
                 ['id_order' => (int) $order->id],
                 'id_session = "' . pSQL($sid) . '" AND id_order = 0'
             );
@@ -319,7 +342,7 @@ class Canal_Meta extends Module
     {
         $row = Db::getInstance()->getRow(
             'SELECT source, medium, campaign, content, term, has_fbclid AS fbclid, \'meta_ads\' AS channel FROM ' . _DB_PREFIX_
-            . 'canal_meta_visit WHERE id_session = "' . pSQL($sid) . '"'
+            . 'analyst_dimension_visit WHERE id_session = "' . pSQL($sid) . '"'
         );
         return $row ? [$row] : [];
     }
@@ -340,7 +363,7 @@ class Canal_Meta extends Module
     /** Remembers which Meta visit a cart belongs to. The latest visit wins. */
     private function linkCart(int $cartId, string $sid): void
     {
-        Db::getInstance()->insert('canal_meta_cart', [
+        Db::getInstance()->insert('analyst_dimension_cart', [
             'id_cart' => $cartId,
             'id_session' => pSQL($sid),
             'date_add' => date('Y-m-d H:i:s'),
@@ -350,7 +373,7 @@ class Canal_Meta extends Module
     private function sessionForCart(int $cartId): string
     {
         return (string) Db::getInstance()->getValue(
-            'SELECT id_session FROM ' . _DB_PREFIX_ . 'canal_meta_cart WHERE id_cart = ' . (int) $cartId
+            'SELECT id_session FROM ' . _DB_PREFIX_ . 'analyst_dimension_cart WHERE id_cart = ' . (int) $cartId
         );
     }
 

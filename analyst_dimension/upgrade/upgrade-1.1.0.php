@@ -5,7 +5,7 @@
  */
 function upgrade_module_1_1_0($module)
 {
-    $table = _DB_PREFIX_ . 'canal_meta_order';
+    $table = _DB_PREFIX_ . 'analyst_dimension_order';
     $db = Db::getInstance();
     $exists = $db->executeS('SHOW COLUMNS FROM `' . $table . '` LIKE \'journey\'');
     if (!$exists) {

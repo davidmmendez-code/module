@@ -31,12 +31,12 @@ class MetaReport
         [$s, $e] = self::bounds($from, $to);
 
         $visits = (int) $db->getValue(
-            "SELECT COUNT(*) FROM {$p}canal_meta_visit WHERE date_add BETWEEN '$s' AND '$e'"
+            "SELECT COUNT(*) FROM {$p}analyst_dimension_visit WHERE date_add BETWEEN '$s' AND '$e'"
             . self::filter('campaign', $campaign)
         );
         $row = $db->getRow(
             "SELECT COUNT(*) AS orders, COALESCE(SUM(total_price), 0) AS revenue
-             FROM {$p}canal_meta_order WHERE date_add BETWEEN '$s' AND '$e'"
+             FROM {$p}analyst_dimension_order WHERE date_add BETWEEN '$s' AND '$e'"
             . self::filter('last_campaign', $campaign)
         ) ?: [];
         $orders = (int) ($row['orders'] ?? 0);
@@ -59,12 +59,12 @@ class MetaReport
         [$s, $e] = self::bounds($from, $to);
 
         $visits = $db->executeS(
-            "SELECT campaign, COUNT(*) AS visits FROM {$p}canal_meta_visit
+            "SELECT campaign, COUNT(*) AS visits FROM {$p}analyst_dimension_visit
              WHERE date_add BETWEEN '$s' AND '$e' GROUP BY campaign"
         ) ?: [];
         $orders = $db->executeS(
             "SELECT last_campaign AS campaign, COUNT(*) AS orders, SUM(total_price) AS revenue
-             FROM {$p}canal_meta_order WHERE date_add BETWEEN '$s' AND '$e' GROUP BY last_campaign"
+             FROM {$p}analyst_dimension_order WHERE date_add BETWEEN '$s' AND '$e' GROUP BY last_campaign"
         ) ?: [];
 
         $rows = [];
@@ -96,12 +96,12 @@ class MetaReport
         [$s, $e] = self::bounds($from, $to);
 
         $visits = $db->executeS(
-            "SELECT campaign, content, COUNT(*) AS visits FROM {$p}canal_meta_visit
+            "SELECT campaign, content, COUNT(*) AS visits FROM {$p}analyst_dimension_visit
              WHERE date_add BETWEEN '$s' AND '$e' GROUP BY campaign, content"
         ) ?: [];
         $orders = $db->executeS(
             "SELECT last_campaign AS campaign, last_content AS content, COUNT(*) AS orders, SUM(total_price) AS revenue
-             FROM {$p}canal_meta_order WHERE date_add BETWEEN '$s' AND '$e' GROUP BY last_campaign, last_content"
+             FROM {$p}analyst_dimension_order WHERE date_add BETWEEN '$s' AND '$e' GROUP BY last_campaign, last_content"
         ) ?: [];
 
         $rows = [];
@@ -136,7 +136,7 @@ class MetaReport
         $byDay = [];
         foreach ($db->executeS(
             "SELECT DATE(date_add) AS day, COUNT(*) AS orders, SUM(total_price) AS revenue
-             FROM {$p}canal_meta_order WHERE date_add BETWEEN '$s' AND '$e'"
+             FROM {$p}analyst_dimension_order WHERE date_add BETWEEN '$s' AND '$e'"
             . self::filter('last_campaign', $campaign) . " GROUP BY DATE(date_add)"
         ) ?: [] as $r) {
             $byDay[$r['day']] = ['orders' => (int) $r['orders'], 'revenue' => (float) $r['revenue']];
@@ -166,7 +166,7 @@ class MetaReport
             "SELECT id_order, date_add, total_price, has_fbclid, journey,
                     first_source, first_medium, first_campaign, first_content, first_term,
                     last_source, last_medium, last_campaign, last_content, last_term
-             FROM {$p}canal_meta_order
+             FROM {$p}analyst_dimension_order
              WHERE date_add BETWEEN '$s' AND '$e'" . self::filter('last_campaign', $campaign) . "
              ORDER BY date_add DESC
              LIMIT " . (int) $limit

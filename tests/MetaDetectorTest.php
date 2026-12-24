@@ -3,7 +3,7 @@
  * Run with: php tests/MetaDetectorTest.php
  * Checks which requests count as Meta traffic and which UTM fields are kept. Pure PHP.
  */
-require __DIR__ . '/../canal_meta/classes/MetaDetector.php';
+require __DIR__ . '/../analyst_dimension/classes/MetaDetector.php';
 
 $failures = 0;
 $check = function (string $name, $expected, $actual) use (&$failures) {

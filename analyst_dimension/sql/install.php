@@ -1,7 +1,7 @@
 <?php
 return [
     // One row per Meta visit (session), with the UTM of its entry click.
-    'CREATE TABLE IF NOT EXISTS `PREFIX_canal_meta_visit` (
+    'CREATE TABLE IF NOT EXISTS `PREFIX_analyst_dimension_visit` (
         `id_session` VARCHAR(64) NOT NULL,
         `source` VARCHAR(80) NOT NULL DEFAULT \'\',
         `medium` VARCHAR(80) NOT NULL DEFAULT \'\',
@@ -18,7 +18,7 @@ return [
     ) ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8mb4',
 
     // One row per order that came from Meta, with the first and last click.
-    'CREATE TABLE IF NOT EXISTS `PREFIX_canal_meta_order` (
+    'CREATE TABLE IF NOT EXISTS `PREFIX_analyst_dimension_order` (
         `id_order` INT UNSIGNED NOT NULL,
         `id_customer` INT UNSIGNED NOT NULL,
         `id_session` VARCHAR(64) NOT NULL DEFAULT \'\',
@@ -42,7 +42,7 @@ return [
     ) ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8mb4',
 
     // Which Meta visit a cart belongs to, so orders can be matched without the cookie.
-    'CREATE TABLE IF NOT EXISTS `PREFIX_canal_meta_cart` (
+    'CREATE TABLE IF NOT EXISTS `PREFIX_analyst_dimension_cart` (
         `id_cart` INT UNSIGNED NOT NULL,
         `id_session` VARCHAR(64) NOT NULL DEFAULT \'\',
         `date_add` DATETIME NOT NULL,

@@ -1,6 +1,6 @@
 <?php
 /**
- * HTML of the Canal Meta dashboard. Styles are scoped to .cm-* and no external assets are loaded.
+ * HTML of the Analyst Dimension dashboard. Styles are scoped to .cm-* and no external assets are loaded.
  */
 class MetaDashboard
 {
