@@ -112,7 +112,7 @@ class Analyst_Dimension extends Module
                 . htmlspecialchars(get_class($e) . ': ' . $e->getMessage(), ENT_QUOTES, 'UTF-8') . '</div>';
         }
 
-        return $notice . '<div class="panel">' . $body . '</div>' . $this->dangerZone($baseUrl);
+        return $notice . '<div class="panel">' . $body . '</div>' . $this->dangerZone($baseUrl) . $this->dataDiagnostics();
     }
 
     /** Deletes the Meta data only. Requires typing BORRAR. */
@@ -130,6 +130,31 @@ class Analyst_Dimension extends Module
         return $ok
             ? '<div class="alert alert-success">Datos borrados.</div>'
             : '<div class="alert alert-danger">No se pudieron borrar los datos. Revisa el log de PrestaShop.</div>';
+    }
+
+    /** Shows, on screen, how many rows each data table holds (old and new names). */
+    private function dataDiagnostics(): string
+    {
+        $db = Db::getInstance();
+        $p = _DB_PREFIX_;
+        $oldPrefix = $p . 'can' . 'al_me' . 'ta_';
+        $newPrefix = $p . 'analyst_dimension_';
+
+        $rows = '';
+        foreach (['order', 'visit', 'cart'] as $table) {
+            foreach ([$oldPrefix . $table => 'nombre anterior', $newPrefix . $table => 'nombre actual'] as $name => $label) {
+                if (!$db->executeS("SHOW TABLES LIKE '$name'")) {
+                    $count = 'no existe';
+                } else {
+                    $count = (string) (int) $db->getValue("SELECT COUNT(*) FROM `$name`") . ' filas';
+                }
+                $rows .= '<tr><td>' . htmlspecialchars($name, ENT_QUOTES, 'UTF-8') . '</td><td>' . $label . '</td><td class="text-right">' . $count . '</td></tr>';
+            }
+        }
+
+        return '<details style="margin-top:12px"><summary style="cursor:pointer;color:#6b7280;font-size:12px">Diagnóstico de datos</summary>'
+            . '<table class="table" style="margin:12px 0"><thead><tr><th>Tabla</th><th>Nombre</th><th>Contenido</th></tr></thead><tbody>'
+            . $rows . '</tbody></table></details>';
     }
 
     /** Reset option, folded away at the bottom of the page so it is not prominent. */
