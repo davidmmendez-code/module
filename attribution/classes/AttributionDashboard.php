@@ -87,9 +87,9 @@ class AttributionDashboard
             . self::kpi('Sin registrar', (string) count($rec['missing']), '', '')
             . '</div>';
         if ($rec['missing']) {
-            $html .= '<div class="ad-scroll"><table class="ad-table"><thead><tr><th>Pedido</th><th>Fecha</th><th class="r">Importe</th></tr></thead><tbody>';
+            $html .= '<div class="ad-scroll"><table class="ad-table"><thead><tr><th>Pedido</th><th>Fecha</th><th class="r">Importe</th><th>Motivo</th></tr></thead><tbody>';
             foreach ($rec['missing'] as $m) {
-                $html .= '<tr><td>#' . (int) $m['id'] . '</td><td>' . $h($m['date']) . '</td><td class="r">' . $money($m['total']) . '</td></tr>';
+                $html .= '<tr><td>#' . (int) $m['id'] . '</td><td>' . $h($m['date']) . '</td><td class="r">' . $money($m['total']) . '</td><td>' . $h($m['reason']) . '</td></tr>';
             }
             $html .= '</tbody></table></div>';
         }

@@ -109,6 +109,29 @@ class Attribution extends Module
             require_once __DIR__ . '/upgrade/upgrade-0.3.0.php';
             upgrade_module_0_3_0($this);
         }
+        $this->syncValidMarks();
+    }
+
+    /**
+     * Recalculates the "valid" mark of every recorded order from the shop's current order state,
+     * so an order whose state changed without the status hook is still counted correctly.
+     */
+    private function syncValidMarks(): void
+    {
+        $p = _DB_PREFIX_;
+        $states = implode(',', self::countableStates());
+        if ($states === '') {
+            return;
+        }
+        Db::getInstance()->execute(
+            "UPDATE `{$p}attribution_order` a
+             INNER JOIN `{$p}orders` o ON o.id_order = a.id_order
+             LEFT JOIN `{$p}customer` c ON c.id_customer = o.id_customer
+             SET a.valid = CASE
+                 WHEN o.current_state IN ($states)
+                  AND NOT (CONCAT(c.firstname, ' ', c.lastname) REGEXP '(^|[^[:alpha:]])test([^[:alpha:]]|$)')
+                 THEN 1 ELSE 0 END"
+        );
     }
 
     /** Deletes every recorded visit and order. Only runs when the user typed BORRAR. */

@@ -344,7 +344,7 @@ class AttributionDashboardData
 
         $rows = $db->executeS(
             "SELECT o.id_order, o.date_add, o.current_state, o.total_paid_tax_incl AS total, o.conversion_rate,
-                    c.firstname, c.lastname, (a.id_order IS NOT NULL) AS registered
+                    c.firstname, c.lastname, (a.id_order IS NOT NULL) AS registered, COALESCE(a.valid, 0) AS valid
              FROM {$p}orders o
              LEFT JOIN {$p}customer c ON c.id_customer = o.id_customer
              LEFT JOIN {$p}attribution_order a ON a.id_order = o.id_order
@@ -363,10 +363,11 @@ class AttributionDashboardData
             $amount = $rate > 0 ? (float) $r['total'] / $rate : (float) $r['total'];
             $storeOrders++;
             $storeRevenue += $amount;
-            if ((int) $r['registered'] === 1) {
+            if ((int) $r['registered'] === 1 && (int) $r['valid'] === 1) {
                 $registered++;
             } else {
-                $missing[] = ['id' => (int) $r['id_order'], 'date' => $r['date_add'], 'total' => $amount];
+                $reason = (int) $r['registered'] === 1 ? 'guardado pero marcado como no válido' : 'no registrado';
+                $missing[] = ['id' => (int) $r['id_order'], 'date' => $r['date_add'], 'total' => $amount, 'reason' => $reason];
             }
         }
 
