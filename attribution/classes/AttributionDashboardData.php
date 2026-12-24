@@ -6,6 +6,18 @@
  */
 class AttributionDashboardData
 {
+    /** Money display: iva (with tax, the default), sin_iva (without tax), sin_envio (without tax or shipping). */
+    const MONEY_MODES = ['iva', 'sin_iva', 'sin_envio'];
+
+    /** Mode chosen for the current request. */
+    private static $money = 'iva';
+
+    /** Order column that holds the revenue for the chosen mode. */
+    public static function revenueColumn(): string
+    {
+        return ['iva' => 'total_price', 'sin_iva' => 'total_excl', 'sin_envio' => 'products_excl'][self::$money];
+    }
+
     /** Attribution models: which channel(s) get the credit for each order. */
     const MODELS = [
         'last' => 'Último clic',
@@ -30,10 +42,11 @@ class AttributionDashboardData
     }
 
     /** Everything the dashboard needs for one date range, model and visit channel filter. */
-    public static function build(string $from, string $to, string $model = 'last', string $channel = ''): array
+    public static function build(string $from, string $to, string $model = 'last', string $channel = '', string $money = 'iva'): array
     {
         $range = self::range($from, $to);
         $model = array_key_exists($model, self::MODELS) ? $model : 'last';
+        self::$money = in_array($money, self::MONEY_MODES, true) ? $money : 'iva';
         $days = (int) ((strtotime($range['to']) - strtotime($range['from'])) / 86400) + 1;
 
         // Previous period of the same length, right before the selected one.
@@ -65,6 +78,7 @@ class AttributionDashboardData
         return [
             'range' => $range,
             'model' => $model,
+            'money' => self::$money,
             'channel' => $channel,
             'previous_range' => ['from' => $prevFrom, 'to' => $prevTo],
             'current' => $current,
@@ -115,13 +129,14 @@ class AttributionDashboardData
     {
         $db = Db::getInstance();
         $p = _DB_PREFIX_;
+        $col = self::revenueColumn();
         [$start, $end] = self::bounds($from, $to);
 
         $sessions = (int) $db->getValue(
             "SELECT COUNT(*) FROM {$p}attribution_session WHERE date_add BETWEEN '$start' AND '$end'"
         );
         $row = $db->getRow(
-            "SELECT COUNT(*) AS orders, COALESCE(SUM(total_price), 0) AS revenue
+            "SELECT COUNT(*) AS orders, COALESCE(SUM({$col}), 0) AS revenue
              FROM {$p}attribution_order WHERE valid = 1 AND date_add BETWEEN '$start' AND '$end'"
         ) ?: [];
         $orders = (int) ($row['orders'] ?? 0);
@@ -141,13 +156,14 @@ class AttributionDashboardData
     {
         $db = Db::getInstance();
         $p = _DB_PREFIX_;
+        $col = self::revenueColumn();
         [$start, $end] = self::bounds($from, $to);
 
         $rows = $db->executeS(
             "SELECT s.channel, s.source, s.medium, s.campaign,
                     COUNT(DISTINCT s.id_session) AS sessions,
                     COUNT(o.id_order) AS orders,
-                    COALESCE(SUM(o.total_price), 0) AS revenue
+                    COALESCE(SUM(o.{$col}), 0) AS revenue
              FROM {$p}attribution_session s
              LEFT JOIN {$p}attribution_order o ON o.id_session = s.id_session AND o.valid = 1
              WHERE s.date_add BETWEEN '$start' AND '$end'
@@ -172,10 +188,11 @@ class AttributionDashboardData
     {
         $db = Db::getInstance();
         $p = _DB_PREFIX_;
+        $col = self::revenueColumn();
         [$start, $end] = self::bounds($from, $to);
 
         $rows = $db->executeS(
-            "SELECT DATE(date_add) AS day, COUNT(*) AS orders, SUM(total_price) AS revenue
+            "SELECT DATE(date_add) AS day, COUNT(*) AS orders, SUM({$col}) AS revenue
              FROM {$p}attribution_order
              WHERE valid = 1 AND date_add BETWEEN '$start' AND '$end'
              GROUP BY DATE(date_add)"
@@ -205,6 +222,7 @@ class AttributionDashboardData
     {
         $db = Db::getInstance();
         $p = _DB_PREFIX_;
+        $col = self::revenueColumn();
         [$start, $end] = self::bounds($from, $to);
 
         $where = "o.valid = 1 AND o.date_add BETWEEN '$start' AND '$end'";
@@ -213,7 +231,7 @@ class AttributionDashboardData
         }
 
         return $db->executeS(
-            "SELECT o.id_order, o.date_add, o.total_price, o.touchpoints,
+            "SELECT o.id_order, o.date_add, o.{$col} AS amount, o.touchpoints,
                     COALESCE(s.channel, 'sin_sesion') AS visit_channel,
                     o.first_channel, o.first_source, o.first_medium, o.first_campaign,
                     o.last_channel, o.last_source, o.last_medium, o.last_campaign
@@ -296,10 +314,11 @@ class AttributionDashboardData
     {
         $db = Db::getInstance();
         $p = _DB_PREFIX_;
+        $col = self::revenueColumn();
         [$start, $end] = self::bounds($from, $to);
 
         $rows = $db->executeS(
-            "SELECT o.id_order, o.id_customer, o.total_price, o.first_channel, o.last_channel, o.touchpoints,
+            "SELECT o.id_order, o.id_customer, o.{$col} AS amount, o.first_channel, o.last_channel, o.touchpoints,
                     (SELECT COUNT(*) FROM {$p}orders x
                      WHERE x.id_customer = o.id_customer AND x.id_order < o.id_order) AS prior_orders
              FROM {$p}attribution_order o
@@ -309,7 +328,7 @@ class AttributionDashboardData
         $out = [];
         foreach ($rows as $r) {
             $isNew = (int) $r['prior_orders'] === 0;
-            $amount = (float) $r['total_price'];
+            $amount = (float) $r['amount'];
             foreach (self::weights($r, $model) as $channel => $w) {
                 $out[$channel] = $out[$channel] ?? ['orders' => 0.0, 'revenue' => 0.0, 'new' => 0.0, 'returning' => 0.0];
                 $out[$channel]['orders'] += $w;
@@ -343,7 +362,8 @@ class AttributionDashboardData
         $states = self::countableStates();
 
         $rows = $db->executeS(
-            "SELECT o.id_order, o.date_add, o.current_state, o.total_paid_tax_incl AS total, o.conversion_rate,
+            "SELECT o.id_order, o.date_add, o.current_state, o.total_paid_tax_incl AS total, o.total_paid_tax_excl AS total_excl,
+                    o.total_shipping_tax_excl AS shipping_excl, o.conversion_rate,
                     c.firstname, c.lastname, (a.id_order IS NOT NULL) AS registered, COALESCE(a.valid, 0) AS valid
              FROM {$p}orders o
              LEFT JOIN {$p}customer c ON c.id_customer = o.id_customer
@@ -360,7 +380,9 @@ class AttributionDashboardData
                 continue;
             }
             $rate = (float) $r['conversion_rate'];
-            $amount = $rate > 0 ? (float) $r['total'] / $rate : (float) $r['total'];
+            $base = ['iva' => (float) $r['total'], 'sin_iva' => (float) $r['total_excl'],
+                     'sin_envio' => (float) $r['total_excl'] - (float) $r['shipping_excl']][self::$money];
+            $amount = $rate > 0 ? $base / $rate : $base;
             $storeOrders++;
             $storeRevenue += $amount;
             if ((int) $r['registered'] === 1 && (int) $r['valid'] === 1) {

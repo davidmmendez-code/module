@@ -26,9 +26,9 @@ class AttributionDashboard
      * @param string $model    attribution model: last | first | linear
      * @param string $channel  visit channel to filter the orders list ('' = all)
      */
-    public static function render(string $baseUrl, string $from, string $to, string $model = 'last', string $channel = ''): string
+    public static function render(string $baseUrl, string $from, string $to, string $model = 'last', string $channel = '', string $money = 'iva'): string
     {
-        $d = AttributionDashboardData::build($from, $to, $model, $channel);
+        $d = AttributionDashboardData::build($from, $to, $model, $channel, $money);
         $r = $d['range'];
         $m = $d['model'];
         $cur = $d['current'];
@@ -40,7 +40,7 @@ class AttributionDashboard
         $num = fn($v) => self::fmtNum((float) $v);
         $name = fn($c) => $h(self::CHANNEL_NAMES[$c] ?? $c);
         $url = fn(array $params) => $h($baseUrl . '&' . http_build_query(array_merge(
-            ['from' => $r['from'], 'to' => $r['to'], 'model' => $m],
+            ['from' => $r['from'], 'to' => $r['to'], 'model' => $m, 'money' => $d['money']],
             $params
         )));
 
@@ -65,6 +65,11 @@ class AttributionDashboard
             $html .= '<option value="' . $h($key) . '"' . ($key === $m ? ' selected' : '') . '>' . $h($label) . '</option>';
         }
         $html .= '</select></label>'
+            . '<label>Importe <select name="money">'
+            . '<option value="iva"' . ($d['money'] === 'iva' ? ' selected' : '') . '>Con IVA</option>'
+            . '<option value="sin_iva"' . ($d['money'] === 'sin_iva' ? ' selected' : '') . '>Sin IVA</option>'
+            . '<option value="sin_envio"' . ($d['money'] === 'sin_envio' ? ' selected' : '') . '>Sin IVA ni envío</option>'
+            . '</select></label>'
             . '<button type="submit" class="btn btn-default">Aplicar</button></form>';
 
         // KPIs with comparison to the previous period.
@@ -192,7 +197,7 @@ class AttributionDashboard
 
             $html .= '<tr><td>#' . (int) $o['id_order'] . '</td>'
                 . '<td>' . $h($o['date_add']) . '</td>'
-                . '<td class="r">' . $money($o['total_price']) . '</td>'
+                . '<td class="r">' . $money($o['amount']) . '</td>'
                 . '<td>' . $name($o['visit_channel']) . '</td>'
                 . '<td>' . $name($o['first_channel']) . self::touchDetail($o['first_source'] ?? '', $o['first_medium'] ?? '', $o['first_campaign'] ?? '') . '</td>'
                 . '<td>' . $name($o['last_channel']) . self::touchDetail($o['last_source'] ?? '', $o['last_medium'] ?? '', $o['last_campaign'] ?? '') . '</td>'

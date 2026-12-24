@@ -32,6 +32,8 @@ return [
         `touchpoints` TEXT NULL,
         `valid` TINYINT(1) NOT NULL DEFAULT 1,
         `total_price` DECIMAL(20,6) NOT NULL DEFAULT 0,
+        `total_excl` DECIMAL(20,6) NOT NULL DEFAULT 0,
+        `products_excl` DECIMAL(20,6) NOT NULL DEFAULT 0,
         `date_add` DATETIME NOT NULL,
         PRIMARY KEY (`id_order`),
         KEY `idx_session` (`id_session`),

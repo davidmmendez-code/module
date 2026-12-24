@@ -28,7 +28,7 @@ class Attribution extends Module
     {
         $this->name = 'attribution';
         $this->tab = 'analytics_stats';
-        $this->version = '0.3.0';
+        $this->version = '0.3.1';
         $this->author = 'TBD';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.0', 'max' => '8.99.99'];
@@ -94,7 +94,7 @@ class Attribution extends Module
             $to = (string) Tools::getValue('to', date('Y-m-d'));
             $formAction = $this->context->link->getAdminLink('AdminModules', true, [], ['configure' => $this->name]);
 
-            return '<div class="panel">' . $title . AttributionDashboard::render($formAction, $from, $to, (string) Tools::getValue('model', 'last'), (string) Tools::getValue('ch', '')) . '</div>';
+            return '<div class="panel">' . $title . AttributionDashboard::render($formAction, $from, $to, (string) Tools::getValue('model', 'last'), (string) Tools::getValue('ch', ''), (string) Tools::getValue('money', 'iva')) . '</div>';
         } catch (Throwable $e) {
             // Show the real reason instead of a generic 500 page.
             return '<div class="alert alert-danger"><strong>Attribution: error al cargar el panel.</strong><br>'
@@ -112,6 +112,8 @@ class Attribution extends Module
             require_once __DIR__ . '/upgrade/upgrade-0.3.0.php';
             upgrade_module_0_3_0($this);
         }
+        require_once __DIR__ . '/upgrade/upgrade-0.3.1.php';
+        upgrade_module_0_3_1($this);
         $this->syncValidMarks();
     }
 
@@ -140,9 +142,11 @@ class Attribution extends Module
         // Their origin is unknown, so they show as "no visit" (channel sin_sesion).
         Db::getInstance()->execute(
             "INSERT IGNORE INTO `{$p}attribution_order`
-                (id_order, id_customer, id_session, first_channel, last_channel, touchpoints, total_price, valid, date_add)
+                (id_order, id_customer, id_session, first_channel, last_channel, touchpoints, total_price, total_excl, products_excl, valid, date_add)
              SELECT o.id_order, o.id_customer, '', 'direct', 'direct', '[]',
                     ROUND(o.total_paid_tax_incl / CASE WHEN o.conversion_rate > 0 THEN o.conversion_rate ELSE 1 END, 6),
+                    ROUND(o.total_paid_tax_excl / CASE WHEN o.conversion_rate > 0 THEN o.conversion_rate ELSE 1 END, 6),
+                    ROUND((o.total_paid_tax_excl - o.total_shipping_tax_excl) / CASE WHEN o.conversion_rate > 0 THEN o.conversion_rate ELSE 1 END, 6),
                     CASE WHEN o.current_state IN ($states)
                           AND NOT (CONCAT(c.firstname, ' ', c.lastname) REGEXP '(^|[^[:alpha:]])test([^[:alpha:]]|$)')
                          THEN 1 ELSE 0 END,
@@ -383,12 +387,16 @@ class Attribution extends Module
             'last_campaign' => pSQL($last['campaign'] ?? ''),
             'touchpoints' => pSQL(json_encode($touchpoints), true),
             'total_price' => self::toDefaultCurrency($order),
+            'total_excl' => self::amountInDefault($order, (float) $order->total_paid_tax_excl),
+            'products_excl' => self::amountInDefault($order, (float) $order->total_paid_tax_excl - (float) $order->total_shipping_tax_excl),
             'valid' => self::isOrderCountable($order) ? 1 : 0,
             'date_add' => date('Y-m-d H:i:s'),
 ];
         // If the valid column does not exist yet (module replaced but not updated), save without it.
         if (!Db::getInstance()->insert('attribution_order', $data, false, true, Db::REPLACE)) {
-            unset($data['valid']);
+            foreach (['valid', 'total_excl', 'products_excl'] as $newColumn) {
+                unset($data[$newColumn]);
+            }
             Db::getInstance()->insert('attribution_order', $data, false, true, Db::REPLACE);
         }
 
@@ -437,8 +445,12 @@ class Attribution extends Module
     /** Revenue in the shop's default currency (Order::conversion_rate is relative to it). */
     private static function toDefaultCurrency(Order $order): float
     {
+        return self::amountInDefault($order, (float) $order->total_paid_tax_incl);
+    }
+
+    private static function amountInDefault(Order $order, float $amount): float
+    {
         $rate = (float) $order->conversion_rate;
-        $amount = (float) $order->total_paid_tax_incl;
         return $rate > 0 ? round($amount / $rate, 6) : $amount;
     }
 
