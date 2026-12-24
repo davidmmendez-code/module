@@ -78,6 +78,13 @@ class SeoReportView
         if (!$f) {
             return $html . '<div class="alert alert-success">No se han encontrado problemas.</div>';
         }
+        return $html . self::findings($f);
+    }
+
+    /** The list of findings (what, why, how, affected pages). */
+    public static function findings(array $f): string
+    {
+        $html = '';
         foreach ($f as $x) {
             $c = self::COLOR[$x['severity']];
             $html .= '<details style="border-left:4px solid ' . $c . ';background:#f9fafb;padding:10px 14px;margin-bottom:8px">'

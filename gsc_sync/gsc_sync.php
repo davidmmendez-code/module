@@ -25,6 +25,7 @@ require_once __DIR__ . '/classes/PsiRules.php';
 require_once __DIR__ . '/classes/PsiView.php';
 require_once __DIR__ . '/classes/IndexRules.php';
 require_once __DIR__ . '/classes/DigestBuilder.php';
+require_once __DIR__ . '/classes/DashboardView.php';
 
 class Gsc_Sync extends Module
 {
@@ -87,29 +88,102 @@ class Gsc_Sync extends Module
     public function getContent()
     {
         $notice = '';
+        $tab = 'summary';
         if (Tools::isSubmit('save_gsc')) {
             $notice = $this->saveSettings();
+            $tab = 'settings';
         } elseif (Tools::isSubmit('send_now')) {
             $notice = $this->sendNow();
+            $tab = 'settings';
         } elseif (Tools::isSubmit('test_gsc')) {
             $notice = $this->testConnection();
+            $tab = 'settings';
         } elseif (Tools::isSubmit('run_audit')) {
             $notice = $this->runAudit();
+            $tab = Tools::getValue('back') === 'gsc' ? 'gsc' : 'audit';
         } elseif (Tools::isSubmit('r404_action')) {
             $notice = $this->handle404Action();
+            $tab = '404';
         } elseif (Tools::isSubmit('save_psi_key')) {
             $notice = $this->savePsiKey();
+            $tab = 'speed';
         } elseif (Tools::isSubmit('psi_run')) {
             $notice = $this->runPsi();
+            $tab = 'speed';
         } elseif (Tools::isSubmit('idx_run')) {
             $notice = $this->runIndexCheck();
+            $tab = 'gsc';
         } elseif (Tools::isSubmit('digest_save')) {
             $notice = $this->saveDigest();
+            $tab = 'digest';
         } elseif (Tools::isSubmit('digest_send')) {
             $notice = $this->sendDigestNow();
+            $tab = 'digest';
         }
         $baseUrl = $this->context->link->getAdminLink('AdminModules', true, [], ['configure' => $this->name]);
-        return $notice . $this->auditPanel($baseUrl) . $this->speedPanel($baseUrl) . $this->panel404($baseUrl) . $this->digestPanel($baseUrl) . $this->settingsForm($baseUrl) . $this->logTable();
+        return $notice . $this->dashboard($baseUrl, $tab);
+    }
+
+    /** Findings whose code starts with one of the prefixes ($in = true) or with none of them ($in = false). */
+    private function pick(?array $report, array $prefixes, bool $in): array
+    {
+        $out = [];
+        foreach ($report['findings'] ?? [] as $f) {
+            $match = false;
+            foreach ($prefixes as $p) {
+                $match = $match || strpos($f['code'], $p) === 0;
+            }
+            if ($match === $in) {
+                $out[] = $f;
+            }
+        }
+        return $out;
+    }
+
+    /** Header, blocks and horizontal tabs. */
+    private function dashboard(string $action, string $active): string
+    {
+        $report = $this->lastReport();
+        $psi = $this->loadBlob(3);
+        $idxBlob = $this->loadBlob(4);
+        $pending = 0;
+        $redirects = 0;
+        try {
+            $pending = count(Monitor404::pending(500));
+            $redirects = count(Monitor404::redirects());
+        } catch (Throwable $e) {
+            // table not created yet: the 404 tab explains it
+        }
+        $auditFindings = $this->pick($report, ['gsc_', 'psi_', 'idx_'], false);
+        $net = ['pending404' => $pending, 'redirects' => $redirects, 'idx' => $idxBlob['results'] ?? null];
+
+        $headerForm = '<form method="post" action="' . $this->h($action) . '" style="margin:0"><input type="hidden" name="sd_auto" value="' . (Configuration::get('GSC_SD_AUTO') ? 1 : 0) . '">'
+            . '<button class="btn btn-primary" name="run_audit" value="1">Analizar ahora</button></form>';
+        $tabs = [
+            'summary' => ['Resumen', DashboardView::overview($report, $psi, $net), null],
+            'audit' => ['Auditoría', $this->auditPanel($action, $report, $auditFindings), $report ? count($auditFindings) : null],
+            'gsc' => ['Search Console', $this->gscTab($action, $report), null],
+            'speed' => ['Velocidad', $this->speedPanel($action) . SeoReportView::findings($this->pick($report, ['psi_'], true)), null],
+            '404' => ['Errores 404', $this->panel404($action), $pending ?: null],
+            'digest' => ['Informe semanal', $this->digestPanel($action), null],
+            'settings' => ['Ajustes', $this->settingsForm($action) . $this->logTable(), null],
+        ];
+        return DashboardView::layout('Search Dimension', $this->shopHost(), $report ? 'Último análisis: ' . $report['generated'] : 'Sin análisis todavía',
+            $headerForm, $tabs, $active);
+    }
+
+    private function gscTab(string $action, ?array $report): string
+    {
+        $connected = $this->isConfigured();
+        $form = '<form method="post" action="' . $this->h($action) . '" class="form-inline" style="margin-bottom:14px">'
+            . '<input type="hidden" name="sd_auto" value="' . (Configuration::get('GSC_SD_AUTO') ? 1 : 0) . '"><input type="hidden" name="back" value="gsc">'
+            . '<button class="btn btn-primary" name="run_audit" value="1">Actualizar datos</button> '
+            . '<button class="btn btn-default" name="idx_run" value="1" title="Pregunta a Google si sus páginas clave están indexadas">Comprobar indexación</button> '
+            . '<span class="text-muted" style="font-size:12px">' . ($connected ? 'Conectado a ' . $this->h((string) Configuration::get('GSC_SITE_URL')) : 'Sin conexión: configúrala en «Ajustes».') . '</span></form>';
+        $findings = $this->pick($report, ['gsc_', 'idx_'], true);
+        return $form . SeoReportView::renderGsc($report['gsc'] ?? null, (string) ($report['gsc_error'] ?? ''))
+            . ($findings ? '<h4 style="margin:18px 0 8px">Recomendaciones de contenido e indexación</h4>' . SeoReportView::findings($findings)
+                : ($report && $connected ? '<div class="alert alert-success">Sin recomendaciones nuevas con los datos actuales.</div>' : ''));
     }
 
     private function saveSettings(): string
@@ -202,17 +276,27 @@ class Gsc_Sync extends Module
         return $this->loadBlob(1);
     }
 
-    private function auditPanel(string $action): string
+    private function auditPanel(string $action, ?array $report, array $findings): string
     {
+        $head = '';
+        if ($report) {
+            $n = ['high' => 0, 'medium' => 0, 'low' => 0];
+            foreach ($findings as $f) {
+                $n[$f['severity']]++;
+            }
+            $head = '<p style="margin:14px 0 10px"><b style="color:#dc2626">' . $n['high'] . ' prioridad alta</b> · <b style="color:#d97706">' . $n['medium'] . ' media</b> · '
+                . '<span style="color:#6b7280">' . $n['low'] . ' baja</span> · ' . (int) $report['pages_ok'] . ' páginas de muestra y ' . (int) $report['entities'] . ' fichas revisadas</p>';
+        }
         return '<div class="panel"><h3>Auditoría SEO</h3>'
             . '<form method="post" action="' . $this->h($action) . '">'
             . '<div class="checkbox"><label><input type="checkbox" name="sd_auto" value="1"' . (Configuration::get('GSC_SD_AUTO') ? ' checked' : '') . '> '
             . 'Añadir automáticamente los datos estructurados y etiquetas Open Graph que falten '
             . '<span class="text-muted">(solo los que el análisis no encuentre ya en el tema, para no duplicarlos)</span></label></div>'
             . '<button class="btn btn-primary" type="submit" name="run_audit" value="1">Analizar ahora</button> '
-            . '<button class="btn btn-default" type="submit" name="idx_run" value="1" title="Pregunta a Google si sus páginas clave están indexadas">Comprobar indexación</button> '
             . '<span class="text-muted">Revisa el catálogo y abre unas pocas páginas de la tienda. Vuelve a analizar si cambias de tema.</span>'
-            . '</form><hr>' . SeoReportView::render($this->lastReport()) . '</div>';
+            . '</form></div>'
+            . ($report ? $head . ($findings ? SeoReportView::findings($findings) : '<div class="alert alert-success">No se han encontrado problemas.</div>')
+                : '<p class="text-muted">Todavía no hay ningún análisis. Pulsa «Analizar ahora».</p>');
     }
 
     // ---- Speed (PageSpeed Insights) ----------------------------------------
