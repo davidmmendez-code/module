@@ -79,6 +79,9 @@ class Attribution extends Module
         $this->ensureValidColumn();
 
         $notice = Tools::isSubmit('purge_data') ? $this->purgeData() : '';
+        if (Tools::isSubmit('recover_sources')) {
+            $notice = $this->recoverSources();
+        }
 
         return $notice . $this->renderConfigure() . $this->dangerZone();
     }
@@ -167,6 +170,77 @@ class Attribution extends Module
             : '<div class="alert alert-danger">No se pudieron borrar los datos. Revisa el log de PrestaShop.</div>';
     }
 
+    /**
+     * Fills the origin of orders that have no visit, from PrestaShop's own connection log
+     * (Fuentes). Only orders still without an origin are touched, so it can be run again.
+     */
+    private function recoverSources(): string
+    {
+        $db = Db::getInstance();
+        $p = _DB_PREFIX_;
+        $shopDomain = (string) Tools::getShopDomainSsl(false);
+        $ownHost = (string) (parse_url($shopDomain, PHP_URL_HOST) ?: $shopDomain);
+
+        $orders = $db->executeS(
+            "SELECT a.id_order, a.date_add, o.id_customer FROM `{$p}attribution_order` a
+             INNER JOIN `{$p}orders` o ON o.id_order = a.id_order
+             WHERE a.id_session = '' AND a.touchpoints = '[]'"
+        ) ?: [];
+
+        $recovered = 0;
+        foreach ($orders as $o) {
+            $when = pSQL($o['date_add']);
+            $sources = $db->executeS(
+                "SELECT cs.http_referer, cs.request_uri
+                 FROM `{$p}connections_source` cs
+                 INNER JOIN `{$p}connections` c ON c.id_connections = cs.id_connections
+                 INNER JOIN `{$p}guest` g ON g.id_guest = c.id_guest
+                 WHERE g.id_customer = " . (int) $o['id_customer'] . "
+                   AND cs.date_add <= '$when'
+                   AND cs.date_add >= DATE_SUB('$when', INTERVAL 30 DAY)
+                 ORDER BY cs.date_add ASC"
+            ) ?: [];
+
+            $touches = [];
+            foreach ($sources as $src) {
+                $query = [];
+                parse_str((string) parse_url((string) $src['request_uri'], PHP_URL_QUERY), $query);
+                $touch = AttributionChannelClassifier::fromRequest($query, (string) $src['http_referer'], $ownHost);
+                if ($touch === null) {
+                    continue;
+                }
+                $last = $touches ? end($touches) : null;
+                if ($last && $last['channel'] === $touch['channel'] && $last['campaign'] === $touch['campaign']) {
+                    continue;
+                }
+                $touches[] = $touch;
+            }
+            if (!$touches) {
+                continue;
+            }
+
+            $first = $touches[0];
+            $lastTouch = end($touches);
+            $db->execute(
+                "UPDATE `{$p}attribution_order` SET
+                    first_channel = '" . pSQL($first['channel']) . "',
+                    first_source = '" . pSQL($first['source']) . "',
+                    first_medium = '" . pSQL($first['medium']) . "',
+                    first_campaign = '" . pSQL($first['campaign']) . "',
+                    last_channel = '" . pSQL($lastTouch['channel']) . "',
+                    last_source = '" . pSQL($lastTouch['source']) . "',
+                    last_medium = '" . pSQL($lastTouch['medium']) . "',
+                    last_campaign = '" . pSQL($lastTouch['campaign']) . "',
+                    touchpoints = '" . pSQL(json_encode($touches)) . "'
+                 WHERE id_order = " . (int) $o['id_order']
+            );
+            $recovered++;
+        }
+
+        return '<div class="alert alert-success">Orígenes recuperados: ' . (int) $recovered
+            . ' de ' . count($orders) . ' pedidos sin origen.</div>';
+    }
+
     /** Reset option, folded away at the bottom of the page so it is not prominent. */
     private function dangerZone(): string
     {
@@ -179,6 +253,11 @@ class Attribution extends Module
             . '<input type="hidden" name="purge_data" value="1">'
             . '<label style="font-weight:normal">Escribe BORRAR para confirmar&nbsp;<input type="text" name="confirm_text" autocomplete="off"></label> '
             . '<button type="submit" class="btn btn-default btn-sm">Borrar todos los datos</button>'
+            . '</form>'
+            . '<form method="post" action="' . $action . '" style="padding:0 0 12px">'
+            . '<p style="font-size:12px;color:#6b7280">Busca el origen de los pedidos sin visita en las conexiones registradas por PrestaShop (pestaña Fuentes), de los 30 días anteriores a cada compra.</p>'
+            . '<input type="hidden" name="recover_sources" value="1">'
+            . '<button type="submit" class="btn btn-default btn-sm">Recuperar orígenes</button>'
             . '</form></details>';
     }
 
