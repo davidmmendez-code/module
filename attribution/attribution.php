@@ -28,15 +28,15 @@ class Attribution extends Module
     {
         $this->name = 'attribution';
         $this->tab = 'analytics_stats';
-        $this->version = '0.3.2';
-        $this->author = 'TBD';
+        $this->version = '0.3.3';
+        $this->author = 'Dynamic';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.0', 'max' => '8.99.99'];
         $this->bootstrap = true;
 
         parent::__construct();
 
-        $this->displayName = $this->trans('Attribution', [], 'Modules.Attribution.Admin');
+        $this->displayName = 'Analyst Dimension';
         $this->description = $this->trans('Tracks traffic sources, visits and conversions.', [], 'Modules.Attribution.Admin');
     }
 
@@ -88,7 +88,7 @@ class Attribution extends Module
 
     private function renderConfigure()
     {
-        $title = '<div class="panel-heading">Attribution</div>';
+        $title = '<div class="panel-heading">Analyst Dimension</div>';
         try {
             $from = (string) Tools::getValue('from', date('Y-m-d', strtotime('-30 days')));
             $to = (string) Tools::getValue('to', date('Y-m-d'));
@@ -97,7 +97,7 @@ class Attribution extends Module
             return '<div class="panel">' . $title . AttributionDashboard::render($formAction, $from, $to, (string) Tools::getValue('model', 'last'), (string) Tools::getValue('ch', ''), (string) Tools::getValue('money', 'iva')) . '</div>';
         } catch (Throwable $e) {
             // Show the real reason instead of a generic 500 page.
-            return '<div class="alert alert-danger"><strong>Attribution: error al cargar el panel.</strong><br>'
+            return '<div class="alert alert-danger"><strong>Analyst Dimension: error al cargar el panel.</strong><br>'
                 . htmlspecialchars(get_class($e) . ': ' . $e->getMessage(), ENT_QUOTES, 'UTF-8')
                 . '<br><small>' . htmlspecialchars(basename($e->getFile()) . ':' . $e->getLine(), ENT_QUOTES, 'UTF-8')
                 . '</small></div>';
