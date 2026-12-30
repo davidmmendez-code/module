@@ -55,7 +55,7 @@ Se analizan las 5.000 combinaciones búsqueda-página con más impresiones. Si S
   (Parámetros avanzados → E-mail). Para que sea automático, programa en el hosting una tarea (cron) con la dirección que muestra el panel (lleva un código secreto).
 - Velocidad e indexación se miden con sus botones (son lentas) y la auditoría usa el último resultado, indicando la fecha de la medición.
 
-## Versión 1.5.0 – Panel, arreglos desde el análisis y actualización segura
+## Versión 1.6.0 – Panel, arreglos desde el análisis, datos estructurados y actualización segura
 - **Panel con pestañas:** Resumen (bloques con puntuación, Search Console, velocidad, 404, indexación y prioridades), Auditoría, Search Console, Velocidad, Errores 404, Informe semanal, Diagnóstico y Ajustes.
 - **Listas agrupadas por página:** varias búsquedas de una misma página aparecen juntas; se ven de 10 en 10 con filtro. Se conservan hasta 200 elementos por problema (antes 15).
 - **Arreglar desde el análisis:** cada página afectada enlaza a su edición en el administrador. Los problemas de título SEO y meta descripción (también los que vienen de Search Console)
