@@ -71,5 +71,12 @@ $check('nothing close => null', null, RedirectSuggester::suggest('/9-bicicleta-a
 $check('only numbers => null', null, RedirectSuggester::suggest('/123', $cands));
 $check('no candidates => null', null, RedirectSuggester::suggest('/singer', []));
 
+foreach (['/llms.txt', '/meta.json', '/config.json', '/search', '/z0f76a1d14fd21a8fb5fd0d03e0fdc3d3cedae52f', '/>✔', '/sitemap.xml'] as $p) {
+    $check('noise is not reported: ' . $p, true, Rules404::isNoise($p));
+}
+foreach (['/12-singer.html', '/categoria-vieja', '/blog/como-enhebrar'] as $p) {
+    $check('real pages are still reported: ' . $p, false, Rules404::isNoise($p));
+}
+
 echo $failures ? "\n$failures FAILED\n" : "\nAll passed\n";
 exit($failures ? 1 : 0);

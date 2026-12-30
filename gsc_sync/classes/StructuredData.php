@@ -7,7 +7,7 @@ class StructuredData
     public static function script(array $data): string
     {
         $json = json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        return '<script type="application/ld+json">' . str_replace('</', '<\/', $json) . '</script>';
+        return '<script type="application/ld+json" data-seorganic="1">' . str_replace('</', '<\/', $json) . '</script>';
     }
 
     /** $d: name, url, image?, description?, sku?, ean13?, brand?, price, currency, in_stock */

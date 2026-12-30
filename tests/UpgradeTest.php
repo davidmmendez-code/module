@@ -3,7 +3,7 @@
 define('_PS_VERSION_', '8.1.0'); define('_DB_PREFIX_', 'ps_'); define('_MYSQL_ENGINE_', 'InnoDB');
 class Configuration { static $v = []; static $writes = [];
     static function get($k) { return self::$v[$k] ?? null; } static function updateValue($k, $v) { self::$writes[] = $k; self::$v[$k] = $v; return true; } static function deleteByName($k) { unset(self::$v[$k]); } }
-class Db { static $i; static $sql = []; static function getInstance() { return self::$i ?: self::$i = new Db; } function execute($q) { self::$sql[] = $q; return true; } }
+class Db { static $i; static $sql = []; static function getInstance() { return self::$i ?: self::$i = new Db; } function executeS($q) { return []; } function execute($q) { self::$sql[] = $q; return true; } }
 class Gsc_Sync { const HOOKS = ['actionObjectProductAddAfter', 'actionObjectProductUpdateAfter']; public $hooks = []; function registerHook($h) { $this->hooks[] = $h; return true; } }
 
 $fails = 0;
@@ -14,7 +14,7 @@ Configuration::$v = ['GSC_SA_JSON' => 'enc1:AAAA', 'GSC_SITE_URL' => 'sc-domain:
     'GSC_SD_AUTO' => 0, 'GSC_PSI_KEY' => 'enc1:BBBB', 'GSC_CRON_TOKEN' => 'mi-token-actual', 'GSC_REPORT_EMAIL' => 'yo@tienda.es', 'GSC_SCAN' => '{"home":1}'];
 $before = Configuration::$v;
 $module = new Gsc_Sync;
-foreach (['1.1.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0', '1.6.1', '1.7.0'] as $v) {
+foreach (['1.1.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0', '1.6.1', '1.7.0', '1.7.1'] as $v) {
     require_once __DIR__ . '/../gsc_sync/upgrade/upgrade-' . $v . '.php';
     $t("upgrade $v runs", call_user_func('upgrade_module_' . str_replace('.', '_', $v), $module) === true);
 }

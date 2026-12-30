@@ -57,6 +57,19 @@ class Monitor404
             . ', ignored = 0 WHERE id_404 = ' . $id);
     }
 
+    /** Marks as ignored the logged paths that are only bot probes or files (the rules got stricter since they were logged). Returns how many. */
+    public static function ignoreNoise(): int
+    {
+        $n = 0;
+        foreach (self::pending(2000) as $r) {
+            if (Rules404::isNoise((string) $r['path'])) {
+                self::ignore((int) $r['id_404']);
+                $n++;
+            }
+        }
+        return $n;
+    }
+
     public static function ignore(int $id): void
     {
         Db::getInstance()->execute('UPDATE `' . self::t() . '` SET ignored = 1 WHERE id_404 = ' . $id);

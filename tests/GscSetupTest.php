@@ -17,7 +17,7 @@ $t('corrupted private key detected', strpos(GscSetup::validateKey($broken)['erro
 $t('the key is really usable for signing', function_exists('openssl_sign') && openssl_sign('x', $sig, $pem, OPENSSL_ALGO_SHA256));
 
 $t('domain property normalised', GscSetup::normalizeProperty(' SC-DOMAIN:Tienda.ES ') === ['sc-domain:tienda.es', '']);
-$t('domain property with scheme explained', GscSetup::normalizeProperty('sc-domain:https://tienda.es')[1] !== '');
+$t('domain property written with https:// is corrected, not rejected', GscSetup::normalizeProperty('sc-domain:https://www.tienda.es/')=== ['sc-domain:tienda.es', '']);
 $t('URL prefix gets the trailing slash and lower-case host', GscSetup::normalizeProperty('https://WWW.Tienda.es')[0] === 'https://www.tienda.es/');
 $t('URL prefix with path keeps it', GscSetup::normalizeProperty('https://tienda.es/es')[0] === 'https://tienda.es/es/');
 $t('plain host rejected with an example', strpos(GscSetup::normalizeProperty('tienda.es')[1], 'sc-domain:tutienda.es') !== false);

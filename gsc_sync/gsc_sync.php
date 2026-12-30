@@ -32,6 +32,8 @@ require_once __DIR__ . '/classes/ActionPlan.php';
 require_once __DIR__ . '/classes/FixEditor.php';
 require_once __DIR__ . '/classes/SchemaView.php';
 require_once __DIR__ . '/classes/GscSetup.php';
+require_once __DIR__ . '/classes/SchemaAdvisor.php';
+require_once __DIR__ . '/classes/SchemaCleaner.php';
 
 class Gsc_Sync extends Module
 {
@@ -40,13 +42,13 @@ class Gsc_Sync extends Module
         'actionObjectCategoryAddAfter', 'actionObjectCategoryUpdateAfter',
         'actionObjectCmsAddAfter', 'actionObjectCmsUpdateAfter',
     ];
-    const CONFIG = ['GSC_SITE_URL', 'GSC_SITEMAP_URL', 'GSC_SA_JSON', 'GSC_MIN_INTERVAL', 'GSC_LAST_SITEMAP', 'GSC_SD_AUTO', 'GSC_SCAN', 'GSC_PSI_KEY', 'GSC_CRON_TOKEN', 'GSC_REPORT_EMAIL', 'GSC_LAST_CRON', 'GSC_SD_TYPES', 'GSC_ORG', 'GSC_CONN_OK'];
+    const CONFIG = ['GSC_SITE_URL', 'GSC_SITEMAP_URL', 'GSC_SA_JSON', 'GSC_MIN_INTERVAL', 'GSC_LAST_SITEMAP', 'GSC_SD_AUTO', 'GSC_SCAN', 'GSC_PSI_KEY', 'GSC_CRON_TOKEN', 'GSC_REPORT_EMAIL', 'GSC_LAST_CRON', 'GSC_SD_TYPES', 'GSC_ORG', 'GSC_CONN_OK', 'GSC_SD_REPLACE'];
 
     public function __construct()
     {
         $this->name = 'gsc_sync';
         $this->tab = 'seo';
-        $this->version = '1.7.0';
+        $this->version = '1.7.1';
         $this->author = 'Dynamic';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.8', 'max' => '9.99.99'];
@@ -168,6 +170,7 @@ class Gsc_Sync extends Module
             $saved[$k] = in_array($k, $chosen, true) ? 1 : 0;
         }
         Configuration::updateValue('GSC_SD_TYPES', json_encode($saved));
+        Configuration::updateValue('GSC_SD_REPLACE', Tools::getValue('sd_replace') ? 1 : 0);
         return '<div class="alert alert-success">Guardado. Los cambios se ven en la tienda en cuanto se actualice su caché.</div>';
     }
 
@@ -204,8 +207,10 @@ class Gsc_Sync extends Module
     {
         $logo = Configuration::get('PS_LOGO') ? $this->context->link->getMediaLink(_PS_IMG_ . Configuration::get('PS_LOGO')) : '';
         $found = $this->pick($report, ['sd_'], true);
-        return SchemaView::pages($report['schema'] ?? null)
-            . SchemaView::settings($this->sdTypes(), $this->orgData(), $action, ['auto' => (bool) Configuration::get('GSC_SD_AUTO')], ['logo' => (string) $logo])
+        $org = $this->orgData();
+        $ctx = ['on' => $this->sdTypes(), 'auto' => (bool) Configuration::get('GSC_SD_AUTO'), 'replace' => (bool) Configuration::get('GSC_SD_REPLACE'), 'org' => $org];
+        return SchemaView::pages($report['schema'] ?? null, $ctx)
+            . SchemaView::settings($this->sdTypes(), $org, $action, ['auto' => (bool) Configuration::get('GSC_SD_AUTO')], ['logo' => (string) $logo], (bool) Configuration::get('GSC_SD_REPLACE'))
             . ($found ? '<h4 style="margin:18px 0 8px">Qué mejorar</h4>' . SeoReportView::findings($found, $action, 'schema') : ($report ? '<div class="alert alert-success">Los datos estructurados leídos no tienen problemas.</div>' : ''));
     }
 
@@ -882,10 +887,15 @@ class Gsc_Sync extends Module
         $og['og:image'] = (string) $logo;
 
         if ($kind === 'home') {
-            if ($on['organization'] && !$has('Organization')) {
+            $replace = $on['organization'] && Configuration::get('GSC_SD_REPLACE');
+            if ($replace) {
+                // the theme's own company / website blocks are dropped from the final page; ours (data-seorganic) stay
+                ob_start(function ($html) { return SchemaCleaner::strip((string) $html, ['Organization', 'WebSite']); });
+            }
+            if ($on['organization'] && ($replace || !$has('Organization'))) {
                 $out[] = StructuredData::script(StructuredData::organization($name, $base, $logo, $org));
             }
-            if ($on['organization'] && !$has('WebSite')) {
+            if ($on['organization'] && ($replace || !$has('WebSite'))) {
                 $out[] = StructuredData::script(StructuredData::website($name, $base));
             }
             if ($on['local'] && !empty($scan['_local_missing'])) {
@@ -1141,7 +1151,8 @@ class Gsc_Sync extends Module
     private function onChange(): void
     {
         try {
-            if ($this->isConfigured()) {
+            // Only once the connection has been tested successfully: never knock on Google's door with unverified data.
+            if ($this->connected()) {
                 $this->submitSitemap(false);
             }
         } catch (Throwable $e) {
@@ -1199,11 +1210,15 @@ class Gsc_Sync extends Module
         }
         $target = (string) Configuration::get('GSC_SITEMAP_URL');
         try {
-            $this->client()->submitSitemap((string) Configuration::get('GSC_SITE_URL'), $target);
+            [$site] = GscSetup::normalizeProperty((string) Configuration::get('GSC_SITE_URL'));
+            $this->client()->submitSitemap($site, $target);
             Configuration::updateValue('GSC_LAST_SITEMAP', time());
             $this->log('sitemap', $target, true, '');
         } catch (Throwable $e) {
             $this->log('sitemap', $target, false, $e->getMessage());
+            if (!$force && strpos($e->getMessage(), 'Google API 4') !== false) {
+                Configuration::updateValue('GSC_CONN_OK', 0); // a rejected request will be rejected again: stop until the connection is tested
+            }
             throw $e;
         }
     }

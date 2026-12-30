@@ -121,7 +121,8 @@ $seed['findings'][] = ['code' => 'sd_product_recommended', 'severity' => 'low', 
     'items' => [['label' => 'Producto · falta marca', 'url' => 'https://shop.invalid/p7']]];
 Db::$blobs[1] = json_encode($seed);
 $page = $run([]);
-$expect('schema tab shows the page, its entity, what is missing, the JSON and the Google test link', $page, 'Datos estructurados', 'Recomendado: marca', 'Ver JSON-LD', 'search.google.com/test/rich-results', 'bloque(s) con errores');
+$expect('schema tab explains the page in plain words: what it is, the problems, what is there and what to do', $page, 'Qué es esto', 'Precio y disponibilidad', 'Marca y referencia del producto', 'Ver código', 'search.google.com/test/rich-results', 'bloque(s) de datos estructurados tienen errores');
+$expect('schema tab has the switch to replace the theme\'s company data', $page, 'Usar los datos de SEOrganic en lugar de los del tema');
 $expect('schema tab lists the improvement', $page, 'Qué mejorar', 'Producto sin datos recomendados');
 $expect('types: save', $run(['sd_types_save' => 1, 'sd_type' => ['product', 'og']]), 'Guardado');
 $saved = json_decode(Configuration::get('GSC_SD_TYPES'), true);

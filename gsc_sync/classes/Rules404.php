@@ -24,11 +24,14 @@ class Rules404
         return strlen($path) > self::MAX_PATH ? null : $path;
     }
 
-    /** Bot probes, admin and static files: not worth logging. */
+    /** Bot probes, admin, data files and static files: nobody to win back, not worth logging or reporting. */
     public static function isNoise(string $path): bool
     {
-        return (bool) preg_match('#(^|/)(wp-|xmlrpc|\.env|\.git|phpmyadmin|cgi-bin|vendor/|administrator|\.well-known|favicon)#', $path)
-            || (bool) preg_match('#\.(php\d?|asp|aspx|jsp|cgi|sql|bak|zip|tar|gz|ini|log|jpe?g|png|gif|webp|svg|ico|css|js|map|woff2?|ttf|eot)$#', $path);
+        return (bool) preg_match('#(^|/)(wp-|xmlrpc|\.env|\.git|phpmyadmin|cgi-bin|vendor/|administrator|\.well-known|favicon|apple-touch-icon|graphql|api(/|$)|rest/|actuator|swagger|backup|admin(/|$))#', $path)
+            || (bool) preg_match('#\.(php\d?|asp|aspx|jsp|cgi|sql|bak|zip|tar|gz|ini|log|jpe?g|png|gif|webp|svg|ico|css|js|map|woff2?|ttf|eot|json|ya?ml|toml|txt|xml|csv|md|lock|pdf)$#', $path)
+            || (bool) preg_match('#^/[a-z]?[0-9a-f]{24,}$#', $path)                    // hashes and tokens
+            || strpbrk($path, "<>\"'`{}|^\\") !== false || strpos($path, '..') !== false  // garbage characters, traversal attempts
+            || (bool) preg_match('#^/(search|buscar|s)$#', $path);                    // internal search without a query
     }
 
     /** A safe redirect target: a path on this shop or an http(s) URL on the same host. Returns it trimmed, or null. */
@@ -59,7 +62,7 @@ class Rules404
     /** @param array $rows pending 404s: path, hits, referer, external_ref */
     public static function finding(array $rows, string $baseUrl): ?array
     {
-        $rows = array_values(array_filter($rows, function ($r) { return (int) $r['hits'] >= self::MIN_HITS; }));
+        $rows = array_values(array_filter($rows, function ($r) { return (int) $r['hits'] >= self::MIN_HITS && !self::isNoise((string) $r['path']); }));
         if (!$rows) {
             return null;
         }

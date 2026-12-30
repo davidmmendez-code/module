@@ -78,6 +78,7 @@ class SeoAuditor
     private function finding404(): ?array
     {
         try {
+            Monitor404::ignoreNoise();
             return Rules404::finding(Monitor404::pending(50), $this->context->link->getBaseLink());
         } catch (Throwable $e) {
             return null;

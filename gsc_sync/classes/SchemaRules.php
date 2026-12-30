@@ -141,6 +141,8 @@ class SchemaRules
                         break;
                 }
             }
+            $page['dups'] = array_filter($count, function ($c) { return $c > 1; });
+            $page['mixed'] = in_array('Product', $f['microdata'] ?? [], true) && isset($count['Product']);
             foreach ($count as $type => $c) {
                 if ($c > 1) {
                     $acc['dup'][] = ['label' => $label . ' · ' . $type . ' ×' . $c, 'url' => $p['url']];

@@ -54,7 +54,9 @@ class GscSetup
             return ['', ''];
         }
         if (stripos($v, 'sc-domain:') === 0) {
-            $h = strtolower(substr($v, 10));
+            $h = strtolower(trim(substr($v, 10)));
+            $h = preg_replace('~^https?://~', '', $h);              // «sc-domain:https://tutienda.es/» is a common slip
+            $h = preg_replace('~^www\.~', '', explode('/', $h, 2)[0]);
             if (!preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/', $h)) {
                 return [$v, 'Una propiedad de dominio se escribe así: sc-domain:tutienda.es (sin https:// ni barras).'];
             }
