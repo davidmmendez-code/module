@@ -48,7 +48,7 @@ class Gsc_Sync extends Module
     {
         $this->name = 'gsc_sync';
         $this->tab = 'seo';
-        $this->version = '1.7.1';
+        $this->version = '1.7.2';
         $this->author = 'Dynamic';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.8', 'max' => '9.99.99'];
@@ -796,6 +796,8 @@ class Gsc_Sync extends Module
     private function renderPanel404(string $action): string
     {
         Monitor404::purge();
+        Monitor404::ignoreNoise();
+        $base = rtrim((string) $this->context->link->getBaseLink(), '/');
         $pending = Monitor404::pending(25);
         $active = Monitor404::redirects();
         $h = '<div class="panel"><h3>Monitor de 404</h3>'
@@ -809,11 +811,14 @@ class Gsc_Sync extends Module
             foreach ($pending as $r) {
                 $match = RedirectSuggester::suggest($r['path'], $cands);
                 $suggest = $match ? $this->suggestedPath($match) : '';
-                $h .= '<tr><td>' . $this->h($r['path']) . '</td><td>' . (int) $r['hits'] . '</td><td>'
-                    . ($r['external_ref'] ? $this->h((string) (parse_url($r['referer'], PHP_URL_HOST) ?: $r['referer'])) : '<span class="text-muted">–</span>') . '</td><td>'
+                $refUrl = preg_match('~^https?://~i', (string) $r['referer']) ? (string) $r['referer'] : '';
+                $h .= '<tr><td><a href="' . $this->h($base . $r['path']) . '" target="_blank" rel="noopener" title="Abrir para comprobar qué ve el visitante">' . $this->h($r['path']) . ' ↗</a></td><td>' . (int) $r['hits'] . '</td><td>'
+                    . ($r['external_ref'] ? ($refUrl !== '' ? '<a href="' . $this->h($refUrl) . '" target="_blank" rel="noopener" title="Ver la página que enlaza aquí">' : '') . $this->h((string) (parse_url($r['referer'], PHP_URL_HOST) ?: $r['referer'])) . ($refUrl !== '' ? ' ↗</a>' : '') : '<span class="text-muted">–</span>') . '</td><td>'
                     . '<form method="post" action="' . $this->h($action) . '" class="form-inline">'
                     . '<input type="hidden" name="r404_id" value="' . (int) $r['id_404'] . '">'
                     . '<input class="form-control input-sm" style="width:230px" name="r404_target" placeholder="/ruta-destino" value="' . $this->h($suggest) . '"> '
+                    . '<a class="btn btn-default btn-sm" target="_blank" rel="noopener" title="Abrir el destino para comprobar que existe" href="' . $this->h($base . ($suggest !== '' ? $suggest : '/')) . '" '
+                    . 'onclick="var i=this.form.r404_target.value.trim();if(i===\'\'){return false}this.href=/^https?:/i.test(i)?i:\'' . $this->h(addslashes($base)) . '\'+(i.charAt(0)===\'/\'?\'\':\'/\')+i">Ver destino ↗</a> '
                     . '<select class="form-control input-sm" name="r404_code"><option value="301">301 permanente</option><option value="302">302 temporal</option></select> '
                     . '<button class="btn btn-primary btn-sm" name="r404_action" value="redirect">Redirigir</button> '
                     . '<button class="btn btn-default btn-sm" name="r404_action" value="gone" title="El producto ya no existe y no hay sustituto">Eliminada (410)</button> '

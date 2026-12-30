@@ -126,6 +126,30 @@ class SeoReportView
     }
 
     /** The list of findings: what, why, how, and the affected pages grouped, 10 at a time, with a filter. */
+    /**
+     * Where a problem gets fixed: [place in words, tab to jump to or '', button label]. Items with an editor are fixed in the list itself.
+     */
+    public static function where(string $code, bool $editable): array
+    {
+        $map = [
+            '404_pending' => ['En la pestaña «Errores 404»: cada URL tiene un campo para su destino y los botones Redirigir, Eliminada o Ignorar. Pulsa el enlace ↗ para ver qué encuentra el visitante.', '404', 'Ir a Errores 404'],
+            'gsc_' => ['En cada fila: pulsa el enlace ↗ para ver la página y usa «Editar» para cambiar su título o descripción sin salir de aquí.', '', ''],
+            'psi_' => ['En la pestaña «Velocidad» verás cada recomendación de Google con la página afectada.', 'speed', 'Ir a Velocidad'],
+            'idx_' => ['En la pestaña «Search Console», sección de indexación, ves qué páginas Google no indexa y por qué.', 'gsc', 'Ir a Search Console'],
+            'sd_' => ['En la pestaña «Datos estructurados»: cada página dice qué tiene, qué añade SEOrganic y qué falta.', 'schema', 'Ir a Datos estructurados'],
+            'robots_' => ['En el archivo robots.txt de tu tienda (Parámetros de la tienda › Tráfico y SEO › SEO y URLs, o en la raíz del servidor).', '', ''],
+            'filters_' => ['En el módulo de filtros de tu tienda y en robots.txt: se bloquean las combinaciones de filtros para que Google no las rastree.', '', ''],
+            'struct_' => ['En el catálogo de PrestaShop (Catálogo › Productos / Categorías): usa los enlaces ↗ de la lista para abrir cada elemento.', '', ''],
+            'page_unreachable' => ['En tu servidor o hosting: la página no respondió. Ábrela con el enlace ↗ para comprobarlo.', '', ''],
+        ];
+        foreach ($map as $prefix => $w) {
+            if (strpos($code, $prefix) === 0) {
+                return $w;
+            }
+        }
+        return [$editable ? 'En cada fila: usa «Editar» para cambiar el texto aquí mismo, o el enlace ↗ para abrir la página.' : 'Abre cada página con el enlace ↗ y aplica la solución de arriba.', '', ''];
+    }
+
     public static function findings(array $f, string $action = '', string $back = 'audit'): string
     {
         $html = '';
@@ -137,6 +161,8 @@ class SeoReportView
                 . '<p><b>Por qué importa:</b> ' . self::h($x['why']) . '</p>'
                 . '<p><b>Cómo arreglarlo:</b> ' . self::h($x['fix']) . '</p>';
             $groups = self::groupItems($x['items']);
+            [$place, $tab, $btn] = self::where((string) ($x['code'] ?? ''), (bool) array_filter($groups, function ($g) { return !empty($g['fix']); }));
+            $html .= '<div class="gsd-where"><b>Dónde:</b> ' . self::h($place) . ($tab !== '' ? ' <a class="gsd-go" data-goto="' . self::h($tab) . '">' . self::h($btn) . ' →</a>' : '') . '</div>';
             if ($groups) {
                 if (count($groups) > self::PAGE_SIZE) {
                     $html .= '<input type="search" class="form-control gsd-filter" placeholder="Filtrar la lista…" '

@@ -148,4 +148,7 @@ $expect('save: the URL property gets its trailing slash', $run(['save_gsc' => 1,
 echo Configuration::get('GSC_SITE_URL') === 'https://www.shop.invalid/' ? "ok:   property stored normalised\n" : "FAIL: property " . Configuration::get('GSC_SITE_URL') . "\n";
 $fails += Configuration::get('GSC_SITE_URL') === 'https://www.shop.invalid/' ? 0 : 1;
 Configuration::$v['GSC_CONN_OK'] = time();
+$page = $run([]);
+$expect('audit says where each problem is fixed', $page, 'Dónde:');
+$expect('404 tab: the path, the referer and the target can be opened to check them', $page, 'Abrir para comprobar qué ve el visitante', 'Ver destino');
 echo $fails ? "\n$fails FAILED\n" : "\nAll passed\n";
