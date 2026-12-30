@@ -56,7 +56,7 @@ class Gsc_Sync extends Module
     {
         $this->name = 'gsc_sync';
         $this->tab = 'seo';
-        $this->version = '1.14.0';
+        $this->version = '1.14.1';
         $this->author = 'Dynamic';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.8', 'max' => '9.99.99'];
@@ -430,8 +430,8 @@ class Gsc_Sync extends Module
         $headerForm = '<form method="post" action="' . $this->h($action) . '" style="margin:0"><input type="hidden" name="sd_auto" value="' . (Configuration::get('GSC_SD_AUTO') ? 1 : 0) . '">'
             . '<button class="btn btn-primary" name="run_audit" value="1">Analizar ahora</button></form>';
         $tabs = [
-            'summary' => ['Resumen', $this->alertBanner() . DashboardView::overview($this->withoutClosed($report), $psi, $net), null],
-            'audit' => ['Auditoría', $this->alertBanner() . $this->auditPanel($action, $report, $auditFindings) . $this->historyPanel($action), $report ? count(FindingState::split($auditFindings, $this->states(), (int) strtotime((string) $report['generated']))['open']) : null],
+            'summary' => ['Resumen', $this->alertBanner() . $this->staleBanner($report) . DashboardView::overview($this->withoutClosed($report), $psi, $net), null],
+            'audit' => ['Auditoría', $this->alertBanner() . $this->staleBanner($report) . $this->auditPanel($action, $report, $auditFindings) . $this->historyPanel($action), $report ? count(FindingState::split($auditFindings, $this->states(), (int) strtotime((string) $report['generated']))['open']) : null],
             'gsc' => ['Search Console', $this->gscTab($action, $report), null],
             'schema' => ['Datos estructurados', $this->schemaTab($action, $report), count($this->pick($report, ['sd_'], true)) ?: null],
             'speed' => ['Velocidad', $this->speedPanel($action) . SeoReportView::findings($this->pick($report, ['psi_'], true)), null],
@@ -507,7 +507,7 @@ class Gsc_Sync extends Module
             . '<button class="btn btn-default" name="idx_run" value="1" title="Pregunta a Google si sus páginas clave están indexadas">Comprobar indexación</button> '
             . '<span class="text-muted" style="font-size:12px">' . ($connected ? 'Conectado a ' . $this->h((string) Configuration::get('GSC_SITE_URL')) : 'Sin conexión: configúrala en «Ajustes».') . '</span></form>';
         $findings = $this->pick($report, ['gsc_', 'idx_'], true);
-        return $form . $this->positionsPanel() . SeoReportView::renderGsc($report['gsc'] ?? null, (string) ($report['gsc_error'] ?? ''))
+        return $form . $this->staleBanner($report) . $this->positionsPanel() . SeoReportView::renderGsc($report['gsc'] ?? null, (string) ($report['gsc_error'] ?? ''))
             . ($findings ? '<h4 style="margin:18px 0 8px">Recomendaciones de contenido e indexación</h4>' . SeoReportView::findings($findings, $action, 'gsc')
                 : ($report && $connected ? '<div class="alert alert-success">Sin recomendaciones nuevas con los datos actuales.</div>' : ''));
     }
@@ -602,6 +602,7 @@ class Gsc_Sync extends Module
     {
         $insights = $this->isConfigured() ? new GscInsights($this->client(), (string) Configuration::get('GSC_SITE_URL')) : null;
         $report = (new SeoAuditor($this->context, null, $insights))->run();
+        $report['module'] = $this->version;
         $this->saveBlob(1, $report);
         try {
             $this->recordProgress($report);
@@ -700,6 +701,18 @@ class Gsc_Sync extends Module
         }
         $alert = ClickAlert::check($hist, ClickAlert::threshold(Configuration::get('GSC_ALERT_DROP')));
         Configuration::updateValue('GSC_ALERT', $alert ? json_encode(['t' => time(), 'msg' => $alert[0]], JSON_UNESCAPED_UNICODE) : '');
+    }
+
+    /** Warns when the stored analysis was made by an older version of the module: it lacks the newer buttons and recommendations until it is run again. */
+    private function staleBanner(?array $report): string
+    {
+        if (!$report || ($report['module'] ?? '') === $this->version) {
+            return '';
+        }
+        return '<div class="alert alert-warning" style="margin-bottom:14px"><b>Este análisis es de una versión anterior del módulo</b> (' . $this->h((string) ($report['module'] ?? 'antigua')) . '). '
+            . 'Para ver los botones de editar, las propuestas de texto y las recomendaciones nuevas, vuelve a analizar: '
+            . '<form method="post" action="' . $this->h($this->context->link->getAdminLink('AdminModules', true, [], ['configure' => $this->name])) . '" style="display:inline"><input type="hidden" name="sd_auto" value="' . (Configuration::get('GSC_SD_AUTO') ? 1 : 0) . '">'
+            . '<button class="btn btn-primary btn-sm" name="run_audit" value="1">Analizar ahora</button></form></div>';
     }
 
     /** Red notice shown on top of the summary and the audit while the last audit detected a sharp drop of clicks. */

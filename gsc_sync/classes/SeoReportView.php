@@ -1,5 +1,7 @@
 <?php
 /** Renders the audit report as HTML for the module page. No PrestaShop dependencies. */
+require_once __DIR__ . "/FixAdvisor.php";
+
 class SeoReportView
 {
     const LABEL = ['high' => 'Alta', 'medium' => 'Media', 'low' => 'Baja'];
@@ -211,7 +213,11 @@ class SeoReportView
                     foreach ($g['lines'] as $l) {
                         $html .= '<div class="gsd-rl">' . self::h($l) . '</div>';
                     }
-                    $html .= self::editor($g, $action, $back) . '</div>';
+                    $html .= self::editor($g, $action, $back);
+                    if ($action !== '' && $g['fix'] === null && empty($g['text']) && $g['edit_url'] === '' && FixAdvisor::editable((string) ($x['code'] ?? ''))) {
+                        $html .= '<div class="gsd-ra"><span class="gsd-k">No se puede editar desde aquí: no es un producto, una categoría ni una página de contenido de PrestaShop (por ejemplo la portada, una marca o una dirección con filtros). Ábrela con el enlace ↗ y cámbiala en PrestaShop.</span></div>';
+                    }
+                    $html .= '</div>';
                 }
                 $html .= '</div>';
                 if (count($groups) > self::PAGE_SIZE) {

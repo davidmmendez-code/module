@@ -247,4 +247,15 @@ $expect('undo says how many were cleared and respects manual edits', $run(['fix_
 $upd = array_values(array_filter(Db::$sql, function ($q) { return strpos($q, 'UPDATE ps_image_lang SET legend') !== false; }));
 echo (count($upd) === 1 && strpos($upd[0], 'id_image = 11') !== false) ? "ok:   only the untouched legend was cleared\n" : "FAIL: undo sql " . json_encode($upd) . "\n"; $fails += (count($upd) === 1 && strpos($upd[0], 'id_image = 11') !== false) ? 0 : 1;
 $expect('404 tab recommends the current page for a known old address', $run([]), '/black-friday', 'Dirección habitual de la página de ofertas', 'value="/contacto"');
+// ---- Stale analysis and pages that cannot be edited -------------------------------------------------
+$seed2 = $seed; unset($seed2['module']);
+$seed2['findings'] = [['code' => 'gsc_low_ctr', 'severity' => 'high', 'title' => 'Salen en la primera página pero reciben pocos clics', 'why' => 'x', 'fix' => 'y', 'count' => 1, 'auto' => false,
+    'items' => [['label' => '«remalladora» · pos 3,9', 'url' => 'https://shop.invalid/portada', 'detail' => '«remalladora» · pos 3,9 · 3876 imp · CTR 1,6%', 'query' => 'remalladora', 'page_label' => '/portada', 'type' => null, 'id' => null]]]];
+Db::$blobs[1] = json_encode($seed2);
+$page = $run([]);
+$expect('an analysis from an older version asks to analyse again', $page, 'Este análisis es de una versión anterior', 'Analizar ahora');
+$expect('a page that is not a product, category or content page says why it cannot be edited', $page, 'No se puede editar desde aquí');
+$run(['run_audit' => 1, 'sd_auto' => 1]);
+$page = $run([]);
+echo strpos($page, 'Este análisis es de una versión anterior') === false ? "ok:   a fresh analysis removes the warning\n" : "FAIL: warning stays\n"; $fails += strpos($page, 'Este análisis es de una versión anterior') === false ? 0 : 1;
 echo $fails ? "\n$fails FAILED\n" : "\nAll passed\n";
