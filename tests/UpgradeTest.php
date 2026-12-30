@@ -14,11 +14,13 @@ Configuration::$v = ['GSC_SA_JSON' => 'enc1:AAAA', 'GSC_SITE_URL' => 'sc-domain:
     'GSC_SD_AUTO' => 0, 'GSC_PSI_KEY' => 'enc1:BBBB', 'GSC_CRON_TOKEN' => 'mi-token-actual', 'GSC_REPORT_EMAIL' => 'yo@tienda.es', 'GSC_SCAN' => '{"home":1}'];
 $before = Configuration::$v;
 $module = new Gsc_Sync;
-foreach (['1.1.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0', '1.6.1'] as $v) {
+foreach (['1.1.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0', '1.6.1', '1.7.0'] as $v) {
     require_once __DIR__ . '/../gsc_sync/upgrade/upgrade-' . $v . '.php';
     $t("upgrade $v runs", call_user_func('upgrade_module_' . str_replace('.', '_', $v), $module) === true);
 }
 $changed = array_diff_assoc(Configuration::$v, $before);
+$t('already connected shops are marked as tested (new setting, so their wizard does not appear)', isset($changed['GSC_CONN_OK']) && !array_key_exists('GSC_CONN_OK', $before));
+unset($changed['GSC_CONN_OK']);
 $t('no existing setting changed (key, site, sitemap, interval, auto-add switch, token, email, scan)', $changed === []);
 $t('cron token kept', Configuration::$v['GSC_CRON_TOKEN'] === 'mi-token-actual');
 $t('Google key kept', Configuration::$v['GSC_SA_JSON'] === 'enc1:AAAA');
