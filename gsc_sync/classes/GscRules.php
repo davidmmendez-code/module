@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . "/PositionTracker.php";
+require_once __DIR__ . "/BlogIdeas.php";
 /**
  * Turns Search Console data (clicks, impressions, CTR, position) into content recommendations.
  * Rows: [query, page, clicks, impressions, ctr (0-1), position]. No PrestaShop dependencies.
@@ -201,6 +202,7 @@ class GscRules
                 array_unshift($out, $f);
             }
         }
+        $out[] = BlogIdeas::find($rows);
         return array_values(array_filter($out));
     }
 

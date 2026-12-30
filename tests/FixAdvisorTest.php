@@ -22,7 +22,7 @@ $t('title never exceeds 60', mb_strlen(FixAdvisor::title(['name' => str_repeat('
 
 // description
 $d = FixAdvisor::description($row, 'Mi Tienda');
-$t('description uses the page text, plain', strpos($d, 'Remalladora de 4 hilos') === 0 && strpos($d, '<') === false, $d);
+$t('description starts with what the page is and uses its text, plain', strpos($d, 'Singer 14SH654 Overlock: remalladora de 4 hilos') === 0 && strpos($d, '<') === false, $d);
 $t('description length 70-155', mb_strlen($d) >= 70 && mb_strlen($d) <= 155, (string) mb_strlen($d) . ' ' . $d);
 $t('description mentions the shop', strpos($d, 'Mi Tienda') !== false, $d);
 $d = FixAdvisor::description(['name' => 'Aguja', 'short' => '', 'long' => ''], 'T');
@@ -32,7 +32,11 @@ $t('description covers the search when missing', stripos($d, 'Bordadora:') === 0
 
 // propose
 $p = FixAdvisor::propose('meta_description_missing', $row, ['shop' => 'Mi Tienda']);
-$t('description finding leaves the title alone', $p['meta_title'] === '' && $p['meta_description'] !== '');
+$t('description finding on a page with no SEO title also proposes one (an empty title would show «sin título»)', $p['meta_title'] !== '' && $p['meta_description'] !== '' && strpos($p['why'], 'no tiene título SEO propio') !== false);
+$t('a page that already has a title keeps it', FixAdvisor::propose('meta_description_missing', ['name' => 'X Y', 'meta_title' => 'Mi título actual', 'meta_description' => '', 'short' => 'Texto de la ficha del producto.', 'long' => ''], ['shop' => 'T'])['meta_title'] === 'Mi título actual');
+$tp = $p['tips']; $texts = implode(' ', array_column($tp, 1));
+$t('the editor gets a checklist of recommendations', count($tp) >= 5 && strpos($texts, 'Entre 70 y 155 caracteres') !== false && strpos($texts, 'beneficio real') !== false && strpos($texts, 'Título de 20 a 60') !== false);
+$t('the checklist ticks what the draft already meets', in_array(true, array_column($tp, 0), true) && in_array(false, array_column($tp, 0), true));
 $p = FixAdvisor::propose('title_length', ['name' => 'X', 'meta_title' => 'Corto', 'meta_description' => 'Ya hay una', 'short' => '', 'long' => ''], ['shop' => 'Mi Tienda']);
 $t('title finding leaves the description alone', $p['meta_description'] === 'Ya hay una' && $p['meta_title'] === 'X | Mi Tienda');
 $p = FixAdvisor::propose('gsc_low_ctr', $row, ['shop' => 'Mi Tienda', 'query' => 'remalladora']);

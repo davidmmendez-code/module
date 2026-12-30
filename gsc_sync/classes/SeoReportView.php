@@ -101,6 +101,19 @@ class SeoReportView
     }
 
     /** «Editar en PrestaShop» link and, for text findings, the draft of title and description to review, edit and save. */
+    /** «Qué conviene hacer» checklist: ticked when the draft already meets it. */
+    private static function tips(array $tips): string
+    {
+        if (!$tips) {
+            return '';
+        }
+        $li = '';
+        foreach ($tips as [$done, $text]) {
+            $li .= '<li style="display:block;font-size:12.5px;line-height:1.6"><span style="color:' . ($done ? '#16a34a' : '#b45309') . ';font-weight:700">' . ($done ? '✔' : '○') . '</span> ' . self::h($text) . '</li>';
+        }
+        return '<div class="gsd-where" style="margin:8px 0"><b>Qué conviene hacer</b> <span class="gsd-k">(✔ ya lo cumple el borrador · ○ revísalo tú)</span><ul class="gsd-list" style="margin:6px 0 0">' . $li . '</ul></div>';
+    }
+
     public static function editor(array $g, string $action, string $back): string
     {
         $links = $g['edit_url'] !== '' ? '<a class="gsd-act" href="' . self::h($g['edit_url']) . '" target="_blank" rel="noopener">Editar en PrestaShop ↗</a>' : '';
@@ -126,6 +139,7 @@ class SeoReportView
             . '<input type="hidden" name="fix_save" value="1"><input type="hidden" name="fix_type" value="' . self::h($fix['type']) . '"><input type="hidden" name="fix_id" value="' . (int) $fix['id'] . '">'
             . '<input type="hidden" name="fix_code" value="' . self::h($fix['code']) . '"><input type="hidden" name="back" value="' . self::h($back) . '">'
             . '<p class="gsd-why">' . self::h($fix['why']) . '</p>'
+            . self::tips($fix['tips'] ?? [])
             . '<label>Título SEO <span class="gsd-k">Ahora: ' . $cur($fix['current_title']) . '</span></label>'
             . '<input class="form-control" name="fix_title" maxlength="' . FixAdvisor::TITLE_FIELD_MAX . '" value="' . self::h($fix['title']) . '"><div class="gsd-cnt" data-for="fix_title" data-min="20" data-max="' . FixAdvisor::TITLE_MAX . '"></div>'
             . '<label>Meta descripción <span class="gsd-k">Ahora: ' . $cur($fix['current_description']) . '</span></label>'

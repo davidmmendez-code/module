@@ -145,7 +145,7 @@ class FixEditor
                     $draft = FixAdvisor::propose($f['code'], $row, ['shop' => $shop, 'query' => (string) ($it['query'] ?? '')]);
                     if ($draft) {
                         $it['fix'] = ['type' => $it['type'], 'id' => (int) $it['id'], 'code' => $f['code'], 'current_title' => $row['meta_title'], 'current_description' => $row['meta_description'],
-                            'name' => $row['name'], 'title' => $draft['meta_title'], 'description' => $draft['meta_description'], 'why' => $draft['why'], 'saved' => isset($saved[$k])];
+                            'name' => $row['name'], 'title' => $draft['meta_title'], 'description' => $draft['meta_description'], 'why' => $draft['why'], 'tips' => $draft['tips'], 'saved' => isset($saved[$k])];
                     }
                 }
             }
