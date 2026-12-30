@@ -43,11 +43,28 @@ class StructuredData
         return ['@context' => self::CONTEXT, '@type' => 'BreadcrumbList', 'itemListElement' => $list];
     }
 
-    public static function organization(string $name, string $url, ?string $logo): array
+    /** $extra: sameas (list of profile URLs), phone, email. Only what the shop owner entered goes in. */
+    public static function organization(string $name, string $url, ?string $logo, array $extra = []): array
     {
         $o = ['@context' => self::CONTEXT, '@type' => 'Organization', 'name' => $name, 'url' => $url];
         if ($logo) {
             $o['logo'] = $logo;
+        }
+        $same = array_values(array_filter((array) ($extra['sameas'] ?? []), function ($u) { return preg_match('~^https?://~i', (string) $u); }));
+        if ($same) {
+            $o['sameAs'] = $same;
+        }
+        $phone = trim((string) ($extra['phone'] ?? ''));
+        $email = trim((string) ($extra['email'] ?? ''));
+        if ($phone !== '' || $email !== '') {
+            $c = ['@type' => 'ContactPoint', 'contactType' => 'customer service'];
+            if ($phone !== '') {
+                $c['telephone'] = $phone;
+            }
+            if ($email !== '') {
+                $c['email'] = $email;
+            }
+            $o['contactPoint'] = $c;
         }
         return $o;
     }

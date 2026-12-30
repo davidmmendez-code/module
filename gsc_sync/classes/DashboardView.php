@@ -48,11 +48,16 @@ class DashboardView
 .gsd-ra{padding:2px 0 0 12px}.gsd-act{font-size:12px;font-weight:600;color:var(--p);cursor:pointer;text-decoration:none;margin-right:12px}
 .gsd-edit{padding:4px 0 0 12px}.gsd-edit form{background:#f9fafb;border:1px solid var(--line);border-radius:8px;padding:12px;margin-top:6px}
 .gsd-edit label{display:block;font-weight:600;margin:10px 0 4px}.gsd-edit label .gsd-k{font-weight:400}.gsd-why{margin:0!important;color:#374151;font-size:13px}
-.gsd-edit .form-control{width:100%;box-sizing:border-box}
+.gsd-edit .form-control,.gsd-block .form-control{width:100%;box-sizing:border-box}
+.gsd-json pre{background:#111827;color:#e5e7eb;border-radius:8px;padding:10px;max-height:260px;overflow:auto;font-size:12px;margin-top:6px}
+.gsd-block label{display:block;font-weight:600;margin:10px 0 4px}
 .gsd-cnt{font-size:12px;color:var(--mut);margin-top:2px}.gsd-cnt.ok{color:#16a34a}.gsd-cnt.bad{color:#d97706}
 .gsd-serp{background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:12px 0;font-family:Arial,sans-serif}
 .gsd-serp-u{font-size:12px;color:#202124;white-space:nowrap;overflow:hidden}.gsd-serp-t{font-size:20px;color:#1a0dab;line-height:1.3;margin:2px 0}
 .gsd-serp-d{font-size:14px;color:#4d5156;line-height:1.5}
+.gsd-plan{list-style:none;counter-reset:p;margin:0;padding:0 16px}.gsd-plan li{counter-increment:p;display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid #f3f4f6}
+.gsd-plan li:first-child{border-top:0}.gsd-plan li:before{content:counter(p);flex:none;width:28px;height:28px;border-radius:50%;background:#ede9fe;color:var(--p);font-weight:700;text-align:center;line-height:28px}
+.gsd-plan .t{flex:1}.gsd-go{flex:none;padding:6px 14px;border-radius:6px;background:var(--p);color:#fff!important;font-weight:600;font-size:12px;cursor:pointer;text-decoration:none}
 .gsd .panel{border:1px solid var(--line);border-radius:12px;box-shadow:none}
 .gsd .btn-primary{background:var(--p);border-color:var(--p)}
 @media(max-width:700px){.gsd-cols{flex-wrap:wrap;row-gap:12px}.gsd-col{flex:1 1 40%}}
@@ -192,24 +197,27 @@ r.addEventListener("toggle",function(e){var f=e.target.querySelector&&e.target.q
             $index = $none('Indexación sin comprobar.', 'gsc', 'Comprobar');
         }
 
-        // Priorities
-        $top = '';
+        // What to do first
         if ($report && $report['findings']) {
-            $colors = ['high' => '#dc2626', 'medium' => '#d97706', 'low' => '#9ca3af'];
-            $top = '<ul class="gsd-list">';
-            foreach (array_slice($report['findings'], 0, 6) as $f) {
-                $top .= '<li><span class="gsd-dot" style="background:' . $colors[$f['severity']] . '"></span><span class="t">' . self::h($f['title']) . '</span><span class="n">' . (int) $f['count'] . '</span></li>';
+            $eff = ['rapido' => ['Rápido', '#15803d'], 'medio' => ['Con algo de trabajo', '#b45309'], 'tecnico' => ['Técnico', '#6b7280']];
+            $top = '<ol class="gsd-plan">';
+            foreach (ActionPlan::build($report['findings'], 5) as $t) {
+                $gain = $t['gain'] ? '<span class="gsd-chip" style="background:#dbeafe;color:#1d4ed8">≈ +' . number_format($t['gain'], 0, ',', '.') . ' clics cada 28 días</span>' : '';
+                $top .= '<li><div class="t"><b>' . self::h($t['title']) . '</b><div class="gsd-k">' . (int) $t['count'] . ' afectad' . ($t['count'] == 1 ? 'a' : 'as') . '</div>'
+                    . '<div class="gsd-sev"><span class="gsd-chip ' . $t['severity'] . '">Prioridad ' . ['high' => 'alta', 'medium' => 'media', 'low' => 'baja'][$t['severity']] . '</span>'
+                    . '<span class="gsd-chip" style="background:#f3f4f6;color:' . $eff[$t['effort']][1] . '">' . $eff[$t['effort']][0] . '</span>' . $gain . '</div></div>'
+                    . '<a class="gsd-go" data-goto="' . self::h($t['tab']) . '">Empezar →</a></li>';
             }
-            $top .= '</ul><div class="gsd-empty" style="margin-top:6px"><a class="gsd-link" data-goto="audit">Ver todos los problemas y cómo arreglarlos →</a></div>';
+            $top .= '</ol><div class="gsd-empty" style="margin-top:6px">Las estimaciones de clics son orientativas: suponen alcanzar solo el 60 % del CTR habitual de cada posición.</div>';
         } elseif ($report) {
             $top = '<div class="gsd-empty">No hay problemas pendientes.</div>';
         } else {
-            $top = $none('Ejecuta el primer análisis para ver las prioridades.', 'audit', 'Analizar ahora');
+            $top = $none('Ejecuta el primer análisis para ver qué hacer primero.', 'audit', 'Analizar ahora');
         }
 
         return '<div class="gsd-grid">' . self::block('PUNTUACIÓN SEO', '', $score) . self::block('SEARCH CONSOLE · 28 DÍAS', 'blue', $gsc, 'wide') . '</div>'
             . '<div class="gsd-grid">' . self::block('VELOCIDAD', 'green', $speed) . self::block('ERRORES 404', 'amber', $e404)
             . self::block('INDEXACIÓN', 'pink', $index) . '</div>'
-            . '<div class="gsd-grid">' . self::block('PRIORIDADES', '', $top, 'wide') . '</div>';
+            . '<div class="gsd-grid">' . self::block('QUÉ HACER PRIMERO', '', $top, 'wide') . '</div>';
     }
 }

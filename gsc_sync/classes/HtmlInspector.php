@@ -28,10 +28,13 @@ class HtmlInspector
         }
 
         $nodes = [];
+        $jsonErrors = 0;
         foreach ($x->query('//script[@type="application/ld+json"]') as $s) {
             $data = json_decode(trim($s->textContent), true);
             if (is_array($data)) {
-                self::collect($data, $nodes);
+                self::collect($data, $nodes, true);
+            } else {
+                $jsonErrors++;
             }
         }
         $micro = [];
@@ -59,23 +62,26 @@ class HtmlInspector
             'h1' => $h1,
             'og' => $og,
             'jsonld' => $nodes,
+            'jsonld_errors' => $jsonErrors,
             'microdata' => array_values(array_unique($micro)),
             'images' => $imgs->length,
             'images_no_alt' => $imgNoAlt,
         ];
     }
 
-    /** Flattens JSON-LD (lists, @graph, nested objects) into [{type, keys}]. */
-    private static function collect(array $data, array &$out): void
+    /** Flattens JSON-LD (lists, @graph, nested objects) into [{type, keys, data, top}]. top = not nested inside another entity. */
+    private static function collect(array $data, array &$out, bool $top = false): void
     {
-        if (isset($data['@type'])) {
+        $isEntity = isset($data['@type']);
+        if ($isEntity) {
             foreach ((array) $data['@type'] as $t) {
-                $out[] = ['type' => (string) $t, 'keys' => array_keys($data), 'data' => $data];
+                $out[] = ['type' => (string) $t, 'keys' => array_keys($data), 'data' => $data, 'top' => $top];
             }
         }
         foreach ($data as $k => $v) {
             if (is_array($v) && $k !== '@context') {
-                self::collect($v, $out);
+                // lists and @graph keep the level of their container; a property of an entity is nested
+                self::collect($v, $out, $top && !$isEntity);
             }
         }
     }

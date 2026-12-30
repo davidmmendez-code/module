@@ -113,4 +113,27 @@ echo ($out && Product::$store[7]['meta_title'][1] === '' && Product::$store[7]['
 $fails += (Product::$store[7]['meta_title'][1] === '' && Product::$store[7]['meta_description'][1] !== '') ? 0 : 1;
 Product::$store[7]['meta_description'][1] = 'Editado a mano después';
 $expect('undo refuses to overwrite a later manual edit', $run(['fix_undo' => 2]), 'se cambió después');
+
+// ---- Structured data tab ------------------------------------------------------------------------
+$seed['schema'] = ['product' => ['url' => 'https://shop.invalid/p7', 'label' => 'Producto', 'errors' => 1, 'microdata' => ['Product'], 'nodes' => [
+    ['type' => 'Product', 'top' => true, 'known' => true, 'missing_required' => [], 'missing_recommended' => ['marca'], 'json' => "{\n  \"@type\": \"Product\"\n}"]]]];
+$seed['findings'][] = ['code' => 'sd_product_recommended', 'severity' => 'low', 'title' => 'Producto sin datos recomendados', 'why' => 'x', 'fix' => 'y', 'count' => 1, 'auto' => false,
+    'items' => [['label' => 'Producto · falta marca', 'url' => 'https://shop.invalid/p7']]];
+Db::$blobs[1] = json_encode($seed);
+$page = $run([]);
+$expect('schema tab shows the page, its entity, what is missing, the JSON and the Google test link', $page, 'Datos estructurados', 'Recomendado: marca', 'Ver JSON-LD', 'search.google.com/test/rich-results', 'bloque(s) con errores');
+$expect('schema tab lists the improvement', $page, 'Qué mejorar', 'Producto sin datos recomendados');
+$expect('types: save', $run(['sd_types_save' => 1, 'sd_type' => ['product', 'og']]), 'Guardado');
+$saved = json_decode(Configuration::get('GSC_SD_TYPES'), true);
+echo ($saved['product'] === 1 && $saved['og'] === 1 && $saved['breadcrumb'] === 0 && $saved['organization'] === 0) ? "ok:   unchecked kinds are stored as off\n" : "FAIL: types " . json_encode($saved) . "\n";
+$fails += ($saved['product'] === 1 && $saved['breadcrumb'] === 0) ? 0 : 1;
+$expect('org: rejects a profile that is not a web address', $run(['sd_org_save' => 1, 'org_sameas' => "https://facebook.com/x\njavascript:alert(1)"]), 'no es una dirección válida');
+$expect('org: rejects a bad email', $run(['sd_org_save' => 1, 'org_email' => 'nope']), 'email no es válido');
+$expect('org: rejects a bad phone', $run(['sd_org_save' => 1, 'org_phone' => '<script>']), 'teléfono solo puede');
+$expect('org: rejects a logo that is not a web address', $run(['sd_org_save' => 1, 'org_logo' => 'file:///etc/passwd']), 'logotipo debe ser');
+$expect('org: save', $run(['sd_org_save' => 1, 'org_logo' => 'https://shop.invalid/l.png', 'org_sameas' => "https://facebook.com/x\nhttps://facebook.com/x\nhttps://instagram.com/x", 'org_phone' => '+34 600 000 000', 'org_email' => 'a@b.es']), 'Datos de la empresa guardados');
+$org = json_decode(Configuration::get('GSC_ORG'), true);
+echo ($org['sameas'] === ['https://facebook.com/x', 'https://instagram.com/x'] && $org['phone'] === '+34 600 000 000') ? "ok:   org data stored, duplicates removed\n" : "FAIL: org " . json_encode($org) . "\n";
+$fails += ($org['sameas'] === ['https://facebook.com/x', 'https://instagram.com/x']) ? 0 : 1;
+$expect('org form shows the saved values', $run([]), 'https://instagram.com/x', 'a@b.es');
 echo $fails ? "\n$fails FAILED\n" : "\nAll passed\n";

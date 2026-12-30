@@ -67,9 +67,17 @@ Se analizan las 5.000 combinaciones búsqueda-página con más impresiones. Si S
   (`CREATE TABLE IF NOT EXISTS`) y nunca sobrescriben ajustes, clave de Google, registros, redirecciones 404 ni informes (lo comprueba `tests/UpgradeTest.php`). Si la actualización no se ejecutara,
   al abrir la configuración el módulo crea las tablas que falten. **No desinstales el módulo para actualizarlo**: al desinstalar se borran los ajustes (las tablas se conservan).
 
+- **Datos estructurados (pestaña propia):** para la portada, un producto, una categoría y la página de contacto muestra qué declara cada una (JSON-LD completo, plegable), qué le falta según
+  la documentación de Google (obligatorio o recomendado: marca, referencia, valoraciones, envío y devoluciones, logotipo, redes, contacto…) y un enlace a la prueba de resultados enriquecidos.
+  Detecta JSON-LD con errores de sintaxis, tipos duplicados (tema y módulo a la vez), producto en JSON-LD y microdatos a la vez, rutas de navegación incompletas y negocio local sin dirección, teléfono u horario.
+  Puedes elegir qué tipos añade el módulo (producto, ruta, empresa, tiendas, Open Graph) y completar los datos de la empresa (logotipo, perfiles en redes, teléfono y email de atención) que usará en el schema.
+  No inventa valoraciones. Las estrellas solo salen si hay un módulo de opiniones que las publique.
+- **Qué hacer primero:** el Resumen ordena las 5 tareas más rentables por prioridad, número de páginas, esfuerzo y, en Search Console, una estimación de clics (alcanzar el 60 % del CTR habitual
+  de cada posición). Es orientativa, no una promesa.
+
 ## Pendiente
-Análisis ampliado de datos estructurados (validación por tipo, conflictos con el tema, vista del JSON de cada página), plan de acción con estimación de clics, asistente de conexión con Google,
-historial y estados, seguimiento de posiciones, medición del resultado de los cambios, textos de categoría, enlaces internos y textos alternativos automáticos.
+Asistente de conexión con Google, historial y estados por problema, seguimiento de posiciones, medición del resultado de los cambios, textos de categoría, enlaces internos, texto alternativo
+automático, estrellas de valoración desde un módulo de opiniones y feed para Merchant Center.
 
 ## Puesta en marcha
 1. En Google Cloud: crear una cuenta de servicio y activar la API «Google Search Console». Descargar su JSON.
@@ -84,4 +92,4 @@ historial y estados, seguimiento de posiciones, medición del resultado de los c
 - Nombre, dirección y horario de las tiendas físicas se leen de `store_lang` si existe y de `store` en caso contrario.
 
 ## Tests
-`php tests/GscClientTest.php` · `php tests/GscSitemapTest.php` · `php tests/SeoAuditTest.php` · `php tests/GscInsightsTest.php` · `php tests/Monitor404Test.php` · `php tests/PsiTest.php` · `php tests/ReportsTest.php` · `php tests/ModuleWiringTest.php` · `php tests/DiagnosticsTest.php` · `php tests/FixAdvisorTest.php` · `php tests/UpgradeTest.php` (sin PrestaShop)
+`php tests/GscClientTest.php` · `php tests/GscSitemapTest.php` · `php tests/SeoAuditTest.php` · `php tests/GscInsightsTest.php` · `php tests/Monitor404Test.php` · `php tests/PsiTest.php` · `php tests/ReportsTest.php` · `php tests/ModuleWiringTest.php` · `php tests/DiagnosticsTest.php` · `php tests/FixAdvisorTest.php` · `php tests/UpgradeTest.php` · `php tests/SchemaTest.php` · `php tests/ActionPlanTest.php` (sin PrestaShop)

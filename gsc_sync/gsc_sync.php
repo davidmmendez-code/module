@@ -28,7 +28,9 @@ require_once __DIR__ . '/classes/DigestBuilder.php';
 require_once __DIR__ . '/classes/DashboardView.php';
 require_once __DIR__ . '/classes/Diagnostics.php';
 require_once __DIR__ . '/classes/FixAdvisor.php';
+require_once __DIR__ . '/classes/ActionPlan.php';
 require_once __DIR__ . '/classes/FixEditor.php';
+require_once __DIR__ . '/classes/SchemaView.php';
 
 class Gsc_Sync extends Module
 {
@@ -37,7 +39,7 @@ class Gsc_Sync extends Module
         'actionObjectCategoryAddAfter', 'actionObjectCategoryUpdateAfter',
         'actionObjectCmsAddAfter', 'actionObjectCmsUpdateAfter',
     ];
-    const CONFIG = ['GSC_SITE_URL', 'GSC_SITEMAP_URL', 'GSC_SA_JSON', 'GSC_MIN_INTERVAL', 'GSC_LAST_SITEMAP', 'GSC_SD_AUTO', 'GSC_SCAN', 'GSC_PSI_KEY', 'GSC_CRON_TOKEN', 'GSC_REPORT_EMAIL', 'GSC_LAST_CRON'];
+    const CONFIG = ['GSC_SITE_URL', 'GSC_SITEMAP_URL', 'GSC_SA_JSON', 'GSC_MIN_INTERVAL', 'GSC_LAST_SITEMAP', 'GSC_SD_AUTO', 'GSC_SCAN', 'GSC_PSI_KEY', 'GSC_CRON_TOKEN', 'GSC_REPORT_EMAIL', 'GSC_LAST_CRON', 'GSC_SD_TYPES', 'GSC_ORG'];
 
     public function __construct()
     {
@@ -123,6 +125,12 @@ class Gsc_Sync extends Module
         } elseif (Tools::isSubmit('digest_send')) {
             $notice = $this->sendDigestNow();
             $tab = 'digest';
+        } elseif (Tools::isSubmit('sd_types_save')) {
+            $notice = $this->saveSdTypes();
+            $tab = 'schema';
+        } elseif (Tools::isSubmit('sd_org_save')) {
+            $notice = $this->saveOrg();
+            $tab = 'schema';
         } elseif (Tools::isSubmit('fix_save')) {
             $notice = $this->saveFix();
             $tab = Tools::getValue('back') === 'gsc' ? 'gsc' : 'audit';
@@ -132,6 +140,72 @@ class Gsc_Sync extends Module
         }
         $baseUrl = $this->context->link->getAdminLink('AdminModules', true, [], ['configure' => $this->name]);
         return $notice . $this->dashboard($baseUrl, $tab);
+    }
+
+    /** Which kinds of markup the module may add (all on by default). */
+    private function sdTypes(): array
+    {
+        $saved = json_decode((string) Configuration::get('GSC_SD_TYPES'), true);
+        $out = [];
+        foreach (array_keys(SchemaView::TYPES) as $k) {
+            $out[$k] = is_array($saved) ? !empty($saved[$k]) : true;
+        }
+        return $out;
+    }
+
+    private function orgData(): array
+    {
+        $d = json_decode((string) Configuration::get('GSC_ORG'), true);
+        return is_array($d) ? $d : [];
+    }
+
+    private function saveSdTypes(): string
+    {
+        $chosen = (array) Tools::getValue('sd_type');
+        $saved = [];
+        foreach (array_keys(SchemaView::TYPES) as $k) {
+            $saved[$k] = in_array($k, $chosen, true) ? 1 : 0;
+        }
+        Configuration::updateValue('GSC_SD_TYPES', json_encode($saved));
+        return '<div class="alert alert-success">Guardado. Los cambios se ven en la tienda en cuanto se actualice su caché.</div>';
+    }
+
+    private function saveOrg(): string
+    {
+        $logo = trim((string) Tools::getValue('org_logo'));
+        $email = trim((string) Tools::getValue('org_email'));
+        $phone = trim((string) Tools::getValue('org_phone'));
+        if ($logo !== '' && !preg_match('~^https?://\S+$~i', $logo)) {
+            return '<div class="alert alert-danger">El logotipo debe ser una dirección que empiece por http:// o https://.</div>';
+        }
+        if ($email !== '' && !Validate::isEmail($email)) {
+            return '<div class="alert alert-danger">El email no es válido.</div>';
+        }
+        if ($phone !== '' && !preg_match('/^[0-9+()\-.\s]{5,25}$/', $phone)) {
+            return '<div class="alert alert-danger">El teléfono solo puede llevar números, espacios y + ( ) - .</div>';
+        }
+        $same = [];
+        foreach (preg_split('/\R/', (string) Tools::getValue('org_sameas')) as $line) {
+            $line = trim($line);
+            if ($line === '') {
+                continue;
+            }
+            if (!preg_match('~^https?://\S+$~i', $line)) {
+                return '<div class="alert alert-danger">«' . $this->h($line) . '» no es una dirección válida (debe empezar por http:// o https://).</div>';
+            }
+            $same[] = $line;
+        }
+        Configuration::updateValue('GSC_ORG', json_encode(['logo' => $logo, 'sameas' => array_slice(array_values(array_unique($same)), 0, 10), 'phone' => $phone, 'email' => $email]));
+        return '<div class="alert alert-success">Datos de la empresa guardados.</div>';
+    }
+
+    private function schemaTab(string $action, ?array $report): string
+    {
+        $logo = Configuration::get('PS_LOGO') ? $this->context->link->getMediaLink(_PS_IMG_ . Configuration::get('PS_LOGO')) : '';
+        $found = $this->pick($report, ['sd_'], true);
+        return SchemaView::pages($report['schema'] ?? null)
+            . SchemaView::settings($this->sdTypes(), $this->orgData(), $action, ['auto' => (bool) Configuration::get('GSC_SD_AUTO')], ['logo' => (string) $logo])
+            . ($found ? '<h4 style="margin:18px 0 8px">Qué mejorar</h4>' . SeoReportView::findings($found, $action, 'schema') : ($report ? '<div class="alert alert-success">Los datos estructurados leídos no tienen problemas.</div>' : ''));
     }
 
     private function fixEditor(): FixEditor
@@ -217,7 +291,7 @@ class Gsc_Sync extends Module
         } catch (Throwable $e) {
             // table not created yet: the 404 tab explains it
         }
-        $auditFindings = $this->pick($report, ['gsc_', 'psi_', 'idx_'], false);
+        $auditFindings = $this->pick($report, ['gsc_', 'psi_', 'idx_', 'sd_'], false);
         $checks = Diagnostics::run($this->diagnosticFacts($report));
         $net = ['pending404' => $pending, 'redirects' => $redirects, 'idx' => $idxBlob['results'] ?? null];
 
@@ -227,6 +301,7 @@ class Gsc_Sync extends Module
             'summary' => ['Resumen', DashboardView::overview($report, $psi, $net), null],
             'audit' => ['Auditoría', $this->auditPanel($action, $report, $auditFindings) . $this->historyPanel($action), $report ? count($auditFindings) : null],
             'gsc' => ['Search Console', $this->gscTab($action, $report), null],
+            'schema' => ['Datos estructurados', $this->schemaTab($action, $report), count($this->pick($report, ['sd_'], true)) ?: null],
             'speed' => ['Velocidad', $this->speedPanel($action) . SeoReportView::findings($this->pick($report, ['psi_'], true)), null],
             '404' => ['Errores 404', $this->panel404($action), $pending ?: null],
             'digest' => ['Informe semanal', $this->digestPanel($action), null],
@@ -781,6 +856,8 @@ class Gsc_Sync extends Module
             return ''; // no audit yet, or this kind of page was not analysed: add nothing
         }
         $has = function (string $t) use ($scan, $kind) { return in_array($t, $scan[$kind]['types'], true); };
+        $on = $this->sdTypes();
+        $org = $this->orgData();
         $ctx = $this->context;
         $link = $ctx->link;
         $lang = (int) $ctx->language->id;
@@ -793,16 +870,19 @@ class Gsc_Sync extends Module
         $og['og:description'] = (string) ($page['meta']['description'] ?? '');
         $og['og:url'] = Tools::getShopProtocol() . ($_SERVER['HTTP_HOST'] ?? '') . strtok((string) ($_SERVER['REQUEST_URI'] ?? '/'), '?');
         $logo = Configuration::get('PS_LOGO') ? $link->getMediaLink(_PS_IMG_ . Configuration::get('PS_LOGO')) : null;
+        if (!empty($org['logo'])) {
+            $logo = $org['logo'];
+        }
         $og['og:image'] = (string) $logo;
 
         if ($kind === 'home') {
-            if (!$has('Organization')) {
-                $out[] = StructuredData::script(StructuredData::organization($name, $base, $logo));
+            if ($on['organization'] && !$has('Organization')) {
+                $out[] = StructuredData::script(StructuredData::organization($name, $base, $logo, $org));
             }
-            if (!$has('WebSite')) {
+            if ($on['organization'] && !$has('WebSite')) {
                 $out[] = StructuredData::script(StructuredData::website($name, $base));
             }
-            if (!empty($scan['_local_missing'])) {
+            if ($on['local'] && !empty($scan['_local_missing'])) {
                 foreach ($this->storeData($lang) as $store) {
                     $out[] = StructuredData::script(StructuredData::localBusiness($store));
                 }
@@ -814,20 +894,22 @@ class Gsc_Sync extends Module
                 $og['og:image'] = $product['image'] ?: $og['og:image'];
                 $og['product:price:amount'] = number_format($product['price'], 2, '.', '');
                 $og['product:price:currency'] = $product['currency'];
-                if (!$has('Product')) {
+                if ($on['product'] && !$has('Product')) {
                     $out[] = StructuredData::script(StructuredData::product($product));
                 }
-                if (!$has('BreadcrumbList')) {
+                if ($on['breadcrumb'] && !$has('BreadcrumbList')) {
                     $out[] = StructuredData::script(StructuredData::breadcrumb($this->trail($product['id_category'], $lang, [$product['name'], $product['url']])));
                 }
             }
-        } elseif ($kind === 'category' && !$has('BreadcrumbList')) {
+        } elseif ($kind === 'category' && $on['breadcrumb'] && !$has('BreadcrumbList')) {
             $id = (int) Tools::getValue('id_category');
             if ($id) {
                 $out[] = StructuredData::script(StructuredData::breadcrumb($this->trail($id, $lang, null)));
             }
         }
-        $out[] = StructuredData::openGraph($og, $scan[$kind]['og']);
+        if ($on['og']) {
+            $out[] = StructuredData::openGraph($og, $scan[$kind]['og']);
+        }
         return implode("\n", array_filter($out)) . "\n";
     }
 

@@ -56,7 +56,20 @@ class GscRules
     }
 
     /** One query on one page. 'page_label' names the page (group title) and 'detail' is the line shown under it. */
-    private static function item(array $r, string $label = '', array $catalog = []): array
+    /** Extra clicks in the period if this query reached 60% of the usual CTR for its position (a deliberately modest target). */
+    public static function gainLowCtr(array $r): float
+    {
+        $pos = (int) round($r['position']);
+        return isset(self::EXPECTED_CTR[$pos]) ? max(0, $r['impressions'] * self::EXPECTED_CTR[$pos] * 0.6 - $r['impressions'] * $r['ctr']) : 0;
+    }
+
+    /** Extra clicks if a query in positions 9-20 reached position 8 with half of that position's usual CTR. */
+    public static function gainStriking(array $r): float
+    {
+        return max(0, $r['impressions'] * self::EXPECTED_CTR[8] * 0.5 - $r['impressions'] * $r['ctr']);
+    }
+
+    private static function item(array $r, string $label = '', array $catalog = [], float $gain = 0): array
     {
         $detail = sprintf('«%s» · pos %s · %d imp · CTR %s%%',
             $r['query'], number_format($r['position'], 1, ',', ''), $r['impressions'], number_format($r['ctr'] * 100, 1, ',', ''));
@@ -64,7 +77,7 @@ class GscRules
         $path = (string) parse_url($r['page'], PHP_URL_PATH);
         $entry = $catalog[self::normalizeUrl($r['page'])] ?? null;
         return ['label' => ($label !== '' ? $label . ' · ' : '') . $detail, 'url' => $r['page'], 'weight' => $r['impressions'],
-            'detail' => $detail, 'query' => $r['query'],
+            'detail' => $detail, 'query' => $r['query'], 'gain' => round($gain, 1),
             'type' => $entry['type'] ?? null, 'id' => isset($entry['id']) ? (int) $entry['id'] : null, 'page_label' => $label !== '' ? $label : ($known !== '' ? $known : ($path !== '' ? $path : $r['page']))];
     }
 
@@ -80,6 +93,10 @@ class GscRules
         }, $items), false);
         $f['count'] = count($items);
         $f['impressions'] = $total;
+        $gain = array_sum(array_column($items, 'gain'));
+        if ($gain > 0) {
+            $f['gain'] = (int) round($gain);
+        }
         return $f;
     }
 
@@ -98,7 +115,7 @@ class GscRules
         foreach ($rows as $r) {
             $pos = (int) round($r['position']);
             if ($r['impressions'] >= self::MIN_IMP_CTR && $pos >= 1 && $pos <= 10 && $r['ctr'] < self::EXPECTED_CTR[$pos] * 0.5) {
-                $low[] = self::item($r, '', $catalog);
+                $low[] = self::item($r, '', $catalog, self::gainLowCtr($r));
             }
         }
         $out[] = self::make('gsc_low_ctr', array_sum(array_column($low, 'weight')) >= 2000 ? 'high' : 'medium',
@@ -110,7 +127,7 @@ class GscRules
         $near = [];
         foreach ($rows as $r) {
             if ($r['impressions'] >= self::MIN_IMP_STRIKING && $r['position'] > 8 && $r['position'] <= 20) {
-                $near[] = self::item($r, '', $catalog);
+                $near[] = self::item($r, '', $catalog, self::gainStriking($r));
             }
         }
         $out[] = self::make('gsc_striking_distance', 'medium', 'Búsquedas a un paso de la primera página',

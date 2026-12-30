@@ -8,6 +8,7 @@ require_once __DIR__ . '/Monitor404.php';
 require_once __DIR__ . '/PsiRules.php';
 require_once __DIR__ . '/IndexRules.php';
 require_once __DIR__ . '/StructureRules.php';
+require_once __DIR__ . '/SchemaRules.php';
 
 /**
  * Runs the audit: reads the catalogue from the database, opens a few sample pages of the shop
@@ -54,8 +55,10 @@ class SeoAuditor
         } else {
             $gscError = 'not_configured';
         }
+        $schema = SchemaRules::analyze(array_diff_key($pages, ['category_sorted' => 1]));
         $findings = SeoFinding::sort(array_merge(
             ContentRules::analyze($rows),
+            $schema['findings'],
             TechRules::analyze($pages, $robots, $this->hasStores(), $auto),
             $gscFindings,
             array_filter([$this->finding404()]),
@@ -66,7 +69,7 @@ class SeoAuditor
 
         return [
             'generated' => date('Y-m-d H:i'), 'score' => SeoFinding::score($findings), 'findings' => $findings,
-            'entities' => count($rows), 'gsc' => $gsc, 'gsc_error' => $gscError,
+            'entities' => count($rows), 'schema' => $schema['pages'], 'gsc' => $gsc, 'gsc_error' => $gscError,
             'pages_ok' => count(array_filter($pages, function ($p, $k) { return $k !== 'category_sorted' && empty($p['error']); }, ARRAY_FILTER_USE_BOTH)),
         ];
     }
