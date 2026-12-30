@@ -3,12 +3,13 @@
 class SeoFinding
 {
     const WEIGHT = ['high' => 12, 'medium' => 5, 'low' => 1];
+    const MAX_ITEMS = 200; // items kept per finding in the saved report (the real number is in 'count')
 
     public static function make(string $code, string $severity, string $title, string $why, string $fix, array $items, bool $auto): array
     {
         return [
             'code' => $code, 'severity' => $severity, 'title' => $title, 'why' => $why, 'fix' => $fix,
-            'count' => count($items), 'items' => array_slice(array_values($items), 0, ContentRules::MAX_ITEMS),
+            'count' => count($items), 'items' => array_slice(array_values($items), 0, self::MAX_ITEMS),
             'auto' => $auto, // true when the module fixes it by itself
         ];
     }

@@ -16,6 +16,7 @@ class Gsc_SyncCronModuleFrontController extends ModuleFrontController
             @set_time_limit(300);
         }
         try {
+            Configuration::updateValue('GSC_LAST_CRON', time());
             echo $this->module->runScheduledReport();
         } catch (Throwable $e) {
             header('HTTP/1.1 500 Internal Server Error');

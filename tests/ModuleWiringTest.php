@@ -43,7 +43,7 @@ $expect = function ($name, $html, ...$needles) use (&$fails) {
     echo "ok:   $name\n"; };
 
 $h = $run([]);
-$expect('default page renders every panel', $h, 'Auditoría SEO', 'Velocidad (Core Web Vitals)', 'Monitor de 404', 'Informe semanal por email', 'Search Console Sync', 'Últimos envíos', 'Comprobar indexación');
+$expect('default page renders every panel', $h, 'Auditoría SEO', 'Velocidad (Core Web Vitals)', 'Monitor de 404', 'Informe semanal por email', 'Search Console Sync', 'Últimos envíos', 'Comprobar indexación', 'DIAGNÓSTICO DEL SISTEMA', 'Versión de PHP');
 $expect('cron url shown with token', $h, 'module/gsc_sync/cron?token=tok123');
 $expect('404 panel: suggestion and external link', $h, '12-singer-4423', 'blog.com', 'value="/p7"', 'Redirecciones activas (1)');
 $expect('speed panel before first measure', $h, 'Todavía no se ha medido');

@@ -81,27 +81,60 @@ class SeoReportView
         return $html . self::findings($f);
     }
 
-    /** The list of findings (what, why, how, affected pages). */
+    const PAGE_SIZE = 10;
+
+    /** Affected items grouped by page: [[title, url, lines[]]]. Items of the same page (e.g. several searches) share one entry. */
+    public static function groupItems(array $items): array
+    {
+        $groups = [];
+        foreach ($items as $it) {
+            $key = ($it['url'] ?? '') !== '' && isset($it['detail']) ? $it['url'] : 'i' . count($groups);
+            if (!isset($groups[$key])) {
+                $groups[$key] = ['title' => (string) ($it['page_label'] ?? $it['label']), 'url' => (string) ($it['url'] ?? ''), 'lines' => []];
+            }
+            if (isset($it['detail'])) {
+                $groups[$key]['lines'][] = (string) $it['detail'];
+            }
+        }
+        return array_values($groups);
+    }
+
+    /** The list of findings: what, why, how, and the affected pages grouped, 10 at a time, with a filter. */
     public static function findings(array $f): string
     {
         $html = '';
         foreach ($f as $x) {
-            $c = self::COLOR[$x['severity']];
-            $html .= '<details style="border-left:4px solid ' . $c . ';background:#f9fafb;padding:10px 14px;margin-bottom:8px">'
-                . '<summary style="cursor:pointer"><b>' . self::h($x['title']) . '</b> '
-                . '<span style="color:' . $c . ';font-size:12px">· Prioridad ' . self::LABEL[$x['severity']] . ' · ' . (int) $x['count'] . ' afectad' . ($x['count'] == 1 ? 'a' : 'as') . '</span>'
+            $sev = in_array($x['severity'], ['high', 'medium', 'low'], true) ? $x['severity'] : 'low';
+            $html .= '<details class="gsd-f ' . $sev . '"><summary><span class="gsd-chip ' . $sev . '">' . self::LABEL[$sev] . '</span> <b>' . self::h($x['title']) . '</b> '
+                . '<span class="gsd-k">' . (int) $x['count'] . ' afectad' . ($x['count'] == 1 ? 'a' : 'as') . '</span>'
                 . ($x['auto'] ? ' <span class="label label-success">se corrige solo</span>' : '') . '</summary>'
-                . '<p style="margin:10px 0 4px"><b>Por qué importa:</b> ' . self::h($x['why']) . '</p>'
-                . '<p style="margin:0 0 6px"><b>Cómo arreglarlo:</b> ' . self::h($x['fix']) . '</p>';
-            if ($x['items']) {
-                $html .= '<ul style="margin:6px 0 0">';
-                foreach ($x['items'] as $it) {
-                    $html .= '<li><a href="' . self::h($it['url']) . '" target="_blank" rel="noopener">' . self::h($it['label']) . '</a></li>';
+                . '<p><b>Por qué importa:</b> ' . self::h($x['why']) . '</p>'
+                . '<p><b>Cómo arreglarlo:</b> ' . self::h($x['fix']) . '</p>';
+            $groups = self::groupItems($x['items']);
+            if ($groups) {
+                if (count($groups) > self::PAGE_SIZE) {
+                    $html .= '<input type="search" class="form-control gsd-filter" placeholder="Filtrar la lista…" '
+                        . 'oninput="var v=this.value.toLowerCase(),r=this.parentNode.querySelectorAll(\'.gsd-row\'),i;for(i=0;i<r.length;i++){r[i].style.display=v?(r[i].getAttribute(\'data-q\').indexOf(v)>-1?\'block\':\'none\'):\'\';}">';
+                }
+                $html .= '<div class="gsd-rows">';
+                foreach ($groups as $i => $g) {
+                    $q = mb_strtolower($g['title'] . ' ' . implode(' ', $g['lines']));
+                    $title = $g['url'] !== '' ? '<a href="' . self::h($g['url']) . '" target="_blank" rel="noopener">' . self::h($g['title']) . ' ↗</a>' : self::h($g['title']);
+                    $html .= '<div class="gsd-row' . ($i >= self::PAGE_SIZE ? ' hid' : '') . '" data-q="' . self::h($q) . '"><div class="gsd-rt">' . $title
+                        . (count($g['lines']) > 1 ? ' <span class="gsd-k">' . count($g['lines']) . ' búsquedas</span>' : '') . '</div>';
+                    foreach ($g['lines'] as $l) {
+                        $html .= '<div class="gsd-rl">' . self::h($l) . '</div>';
+                    }
+                    $html .= '</div>';
+                }
+                $html .= '</div>';
+                if (count($groups) > self::PAGE_SIZE) {
+                    $html .= '<a class="gsd-link" onclick="var p=this.parentNode,r=p.querySelectorAll(\'.gsd-row.hid\'),i;for(i=0;i<' . self::PAGE_SIZE . '&&i<r.length;i++){r[i].className=\'gsd-row\';}'
+                        . 'if(!p.querySelector(\'.gsd-row.hid\')){this.style.display=\'none\';}">Mostrar ' . self::PAGE_SIZE . ' más (quedan ' . (count($groups) - self::PAGE_SIZE) . ')</a>';
                 }
                 if ($x['count'] > count($x['items'])) {
-                    $html .= '<li class="text-muted">… y ' . ($x['count'] - count($x['items'])) . ' más</li>';
+                    $html .= '<p class="text-muted" style="margin-top:8px">Se muestran los ' . count($x['items']) . ' de mayor impacto de ' . (int) $x['count'] . '.</p>';
                 }
-                $html .= '</ul>';
             }
             $html .= '</details>';
         }

@@ -5,8 +5,6 @@
  */
 class ContentRules
 {
-    const MAX_ITEMS = 15;
-
     public static function analyze(array $rows): array
     {
         $f = [];

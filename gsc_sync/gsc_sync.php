@@ -26,6 +26,7 @@ require_once __DIR__ . '/classes/PsiView.php';
 require_once __DIR__ . '/classes/IndexRules.php';
 require_once __DIR__ . '/classes/DigestBuilder.php';
 require_once __DIR__ . '/classes/DashboardView.php';
+require_once __DIR__ . '/classes/Diagnostics.php';
 
 class Gsc_Sync extends Module
 {
@@ -34,7 +35,7 @@ class Gsc_Sync extends Module
         'actionObjectCategoryAddAfter', 'actionObjectCategoryUpdateAfter',
         'actionObjectCmsAddAfter', 'actionObjectCmsUpdateAfter',
     ];
-    const CONFIG = ['GSC_SITE_URL', 'GSC_SITEMAP_URL', 'GSC_SA_JSON', 'GSC_MIN_INTERVAL', 'GSC_LAST_SITEMAP', 'GSC_SD_AUTO', 'GSC_SCAN', 'GSC_PSI_KEY', 'GSC_CRON_TOKEN', 'GSC_REPORT_EMAIL'];
+    const CONFIG = ['GSC_SITE_URL', 'GSC_SITEMAP_URL', 'GSC_SA_JSON', 'GSC_MIN_INTERVAL', 'GSC_LAST_SITEMAP', 'GSC_SD_AUTO', 'GSC_SCAN', 'GSC_PSI_KEY', 'GSC_CRON_TOKEN', 'GSC_REPORT_EMAIL', 'GSC_LAST_CRON'];
 
     public function __construct()
     {
@@ -155,6 +156,7 @@ class Gsc_Sync extends Module
             // table not created yet: the 404 tab explains it
         }
         $auditFindings = $this->pick($report, ['gsc_', 'psi_', 'idx_'], false);
+        $checks = Diagnostics::run($this->diagnosticFacts($report));
         $net = ['pending404' => $pending, 'redirects' => $redirects, 'idx' => $idxBlob['results'] ?? null];
 
         $headerForm = '<form method="post" action="' . $this->h($action) . '" style="margin:0"><input type="hidden" name="sd_auto" value="' . (Configuration::get('GSC_SD_AUTO') ? 1 : 0) . '">'
@@ -166,10 +168,49 @@ class Gsc_Sync extends Module
             'speed' => ['Velocidad', $this->speedPanel($action) . SeoReportView::findings($this->pick($report, ['psi_'], true)), null],
             '404' => ['Errores 404', $this->panel404($action), $pending ?: null],
             'digest' => ['Informe semanal', $this->digestPanel($action), null],
+            'diag' => ['Diagnóstico', Diagnostics::render($checks), Diagnostics::problems($checks) ?: null],
             'settings' => ['Ajustes', $this->settingsForm($action) . $this->logTable(), null],
         ];
         return DashboardView::layout('Search Dimension', $this->shopHost(), $report ? 'Último análisis: ' . $report['generated'] : 'Sin análisis todavía',
             $headerForm, $tabs, $active);
+    }
+
+    /** Facts about the server and the shop for the Diagnostics tab. */
+    private function diagnosticFacts(?array $report): array
+    {
+        $db = Db::getInstance();
+        $missing = [];
+        foreach (['gsc_sync_log', 'gsc_sync_report', 'gsc_sync_404'] as $t) {
+            try {
+                $db->getValue('SELECT 1 FROM `' . _DB_PREFIX_ . $t . '` LIMIT 1');
+            } catch (Throwable $e) {
+                $missing[] = $t;
+            }
+        }
+        $secret = '';
+        try {
+            $secret = (string) Configuration::get('GSC_SA_JSON');
+        } catch (Throwable $e) {
+            $secret = '';
+        }
+        $keyState = $secret === '' ? 'none' : ($this->serviceKey() ? 'ok' : 'unreadable');
+        $lastSend = null;
+        try {
+            $lastSend = $db->getRow('SELECT ok, message, date_add FROM `' . _DB_PREFIX_ . "gsc_sync_log` WHERE type = 'sitemap' ORDER BY id_log DESC");
+        } catch (Throwable $e) {
+            $lastSend = null;
+        }
+        return [
+            'php' => PHP_VERSION, 'now' => time(),
+            'ext' => ['curl' => function_exists('curl_init'), 'openssl' => function_exists('openssl_sign'), 'mbstring' => function_exists('mb_strlen'), 'json' => function_exists('json_encode')],
+            'shop_online' => (bool) Configuration::get('PS_SHOP_ENABLE'), 'ssl' => (bool) Configuration::get('PS_SSL_ENABLED'),
+            'rewriting' => (bool) Configuration::get('PS_REWRITING_SETTINGS'),
+            'configured' => (bool) $this->isConfigured(), 'key_state' => $keyState, 'site_url' => (string) Configuration::get('GSC_SITE_URL'),
+            'last_send_ok' => $lastSend ? (bool) $lastSend['ok'] : null, 'last_send_date' => $lastSend['date_add'] ?? '', 'last_send_message' => $lastSend['message'] ?? '',
+            'last_audit' => $report['generated'] ?? '', 'digest_email' => (string) Configuration::get('GSC_REPORT_EMAIL') !== '',
+            'mail_disabled' => (int) Configuration::get('PS_MAIL_METHOD') === 3, 'last_cron' => (int) Configuration::get('GSC_LAST_CRON'),
+            'tables_missing' => $missing, 'multishop' => class_exists('Shop') && method_exists('Shop', 'isFeatureActive') && Shop::isFeatureActive(),
+        ];
     }
 
     private function gscTab(string $action, ?array $report): string

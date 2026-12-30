@@ -42,11 +42,15 @@ class GscRules
         return false;
     }
 
-    private static function item(array $r, string $label = ''): array
+    /** One query on one page. 'page_label' names the page (group title) and 'detail' is the line shown under it. */
+    private static function item(array $r, string $label = '', array $catalog = []): array
     {
-        return ['label' => ($label !== '' ? $label . ' · ' : '') . sprintf('«%s» · pos %s · %d imp · CTR %s%%',
-            $r['query'], number_format($r['position'], 1, ',', ''), $r['impressions'], number_format($r['ctr'] * 100, 1, ',', '')),
-            'url' => $r['page'], 'weight' => $r['impressions']];
+        $detail = sprintf('«%s» · pos %s · %d imp · CTR %s%%',
+            $r['query'], number_format($r['position'], 1, ',', ''), $r['impressions'], number_format($r['ctr'] * 100, 1, ',', ''));
+        $known = $catalog[self::normalizeUrl($r['page'])]['label'] ?? '';
+        $path = (string) parse_url($r['page'], PHP_URL_PATH);
+        return ['label' => ($label !== '' ? $label . ' · ' : '') . $detail, 'url' => $r['page'], 'weight' => $r['impressions'],
+            'detail' => $detail, 'page_label' => $label !== '' ? $label : ($known !== '' ? $known : ($path !== '' ? $path : $r['page']))];
     }
 
     private static function make(string $code, string $sev, string $title, string $why, string $fix, array $items): ?array
@@ -57,7 +61,7 @@ class GscRules
         usort($items, function ($a, $b) { return $b['weight'] <=> $a['weight']; });
         $total = array_sum(array_column($items, 'weight'));
         $f = SeoFinding::make($code, $sev, $title, $why, $fix, array_map(function ($i) {
-            return ['label' => $i['label'], 'url' => $i['url']];
+            return array_diff_key($i, ['weight' => 1]);
         }, $items), false);
         $f['count'] = count($items);
         $f['impressions'] = $total;
@@ -79,7 +83,7 @@ class GscRules
         foreach ($rows as $r) {
             $pos = (int) round($r['position']);
             if ($r['impressions'] >= self::MIN_IMP_CTR && $pos >= 1 && $pos <= 10 && $r['ctr'] < self::EXPECTED_CTR[$pos] * 0.5) {
-                $low[] = self::item($r);
+                $low[] = self::item($r, '', $catalog);
             }
         }
         $out[] = self::make('gsc_low_ctr', array_sum(array_column($low, 'weight')) >= 2000 ? 'high' : 'medium',
@@ -91,7 +95,7 @@ class GscRules
         $near = [];
         foreach ($rows as $r) {
             if ($r['impressions'] >= self::MIN_IMP_STRIKING && $r['position'] > 8 && $r['position'] <= 20) {
-                $near[] = self::item($r);
+                $near[] = self::item($r, '', $catalog);
             }
         }
         $out[] = self::make('gsc_striking_distance', 'medium', 'Búsquedas a un paso de la primera página',
@@ -110,7 +114,7 @@ class GscRules
         $miss = [];
         foreach ($best as $k => $r) {
             if (self::titleMisses($r['query'], $catalog[$k]['text'])) {
-                $miss[] = self::item($r, $catalog[$k]['label']);
+                $miss[] = self::item($r, $catalog[$k]["label"], $catalog);
             }
         }
         $out[] = self::make('gsc_query_not_in_title', 'medium', 'La búsqueda principal no aparece en el título de la página',

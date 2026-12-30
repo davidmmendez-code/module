@@ -38,6 +38,13 @@ class DashboardView
 .gsd-list .t{flex:1;font-size:13px}.gsd-list .n{color:var(--mut);font-size:12px}
 .gsd-empty{padding:0 16px;color:var(--mut);font-size:13px}
 .gsd-link{cursor:pointer;color:var(--p);font-weight:600;font-size:12px}
+.gsd-f{background:#fff;border:1px solid var(--line);border-left:4px solid #9ca3af;border-radius:8px;padding:10px 14px;margin-bottom:8px}
+.gsd-f.high{border-left-color:#dc2626}.gsd-f.medium{border-left-color:#d97706}
+.gsd-f summary{cursor:pointer;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.gsd-f p{margin:10px 0 0;color:var(--ink)}
+.gsd-filter{max-width:320px;margin:12px 0 6px}
+.gsd-rows{margin-top:8px;border-top:1px solid #f3f4f6}.gsd-row{padding:8px 0;border-bottom:1px solid #f3f4f6}.gsd-row.hid{display:none}
+.gsd-rt a{color:var(--ink);font-weight:600;text-decoration:none}.gsd-rt a:hover{color:var(--p);text-decoration:underline}
+.gsd-rl{font-size:12px;color:var(--mut);padding-left:12px}.gsd-f .gsd-link{display:inline-block;margin-top:10px}
 .gsd .panel{border:1px solid var(--line);border-radius:12px;box-shadow:none}
 .gsd .btn-primary{background:var(--p);border-color:var(--p)}
 @media(max-width:700px){.gsd-cols{flex-wrap:wrap;row-gap:12px}.gsd-col{flex:1 1 40%}}
