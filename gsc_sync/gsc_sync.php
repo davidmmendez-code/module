@@ -1,0 +1,996 @@
+<?php
+/**
+ * Search Console Sync – keeps Google Search Console informed: serves a sitemap with a reliable
+ * lastmod and resubmits it whenever products, categories or pages change. It also audits the shop's SEO
+ * (content, technical, structured data, Search Console data) with prioritised recommendations, adds missing structured data
+ * monitors 404 errors with redirects, measures speed (PageSpeed), checks index status and emails a weekly report.
+ * Targets PrestaShop 1.7.8 (PHP 7.1-7.4), 8.x and 9.x (PHP 8.1+).
+ */
+
+if (!defined('_PS_VERSION_')) {
+    exit;
+}
+
+require_once __DIR__ . '/classes/GscClient.php';
+require_once __DIR__ . '/classes/GscSecret.php';
+require_once __DIR__ . '/classes/SitemapBuilder.php';
+require_once __DIR__ . '/classes/SeoAuditor.php';
+require_once __DIR__ . '/classes/SeoReportView.php';
+require_once __DIR__ . '/classes/StructuredData.php';
+require_once __DIR__ . '/classes/StoreHours.php';
+require_once __DIR__ . '/classes/Monitor404.php';
+require_once __DIR__ . '/classes/RedirectSuggester.php';
+require_once __DIR__ . '/classes/PsiClient.php';
+require_once __DIR__ . '/classes/PsiRules.php';
+require_once __DIR__ . '/classes/PsiView.php';
+require_once __DIR__ . '/classes/IndexRules.php';
+require_once __DIR__ . '/classes/DigestBuilder.php';
+require_once __DIR__ . '/classes/DashboardView.php';
+
+class Gsc_Sync extends Module
+{
+    const HOOKS = [
+        'actionObjectProductAddAfter', 'actionObjectProductUpdateAfter', 'actionObjectProductDeleteAfter',
+        'actionObjectCategoryAddAfter', 'actionObjectCategoryUpdateAfter',
+        'actionObjectCmsAddAfter', 'actionObjectCmsUpdateAfter',
+    ];
+    const CONFIG = ['GSC_SITE_URL', 'GSC_SITEMAP_URL', 'GSC_SA_JSON', 'GSC_MIN_INTERVAL', 'GSC_LAST_SITEMAP', 'GSC_SD_AUTO', 'GSC_SCAN', 'GSC_PSI_KEY', 'GSC_CRON_TOKEN', 'GSC_REPORT_EMAIL'];
+
+    public function __construct()
+    {
+        $this->name = 'gsc_sync';
+        $this->tab = 'seo';
+        $this->version = '1.4.0';
+        $this->author = 'Dynamic';
+        $this->need_instance = 0;
+        $this->ps_versions_compliancy = ['min' => '1.7.8', 'max' => '9.99.99'];
+        $this->bootstrap = true;
+
+        parent::__construct();
+
+        $this->displayName = 'Search Dimension';
+        $this->description = 'Keeps Google Search Console informed and audits the shop SEO with recommendations.';
+    }
+
+    public function install()
+    {
+        $ok = parent::install();
+        foreach (self::HOOKS as $hook) {
+            $ok = $ok && $this->registerHook($hook);
+        }
+        return $ok && $this->registerHook('displayHeader') && $this->runSql(__DIR__ . '/sql/install.php')
+            && Configuration::updateValue('GSC_MIN_INTERVAL', 60)
+            && Configuration::updateValue('GSC_SD_AUTO', 1)
+            && Configuration::updateValue('GSC_CRON_TOKEN', bin2hex(random_bytes(16)));
+    }
+
+    /** Keeps the log table; removes only the settings (and with them the stored key). */
+    public function uninstall()
+    {
+        foreach (self::CONFIG as $k) {
+            Configuration::deleteByName($k);
+        }
+        return parent::uninstall();
+    }
+
+    private function runSql(string $file): bool
+    {
+        foreach (require $file as $query) {
+            if (!Db::getInstance()->execute(str_replace('PREFIX_', _DB_PREFIX_, $query))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // ---- Configure page ----------------------------------------------------
+
+    public function getContent()
+    {
+        $notice = '';
+        $tab = 'summary';
+        if (Tools::isSubmit('save_gsc')) {
+            $notice = $this->saveSettings();
+            $tab = 'settings';
+        } elseif (Tools::isSubmit('send_now')) {
+            $notice = $this->sendNow();
+            $tab = 'settings';
+        } elseif (Tools::isSubmit('test_gsc')) {
+            $notice = $this->testConnection();
+            $tab = 'settings';
+        } elseif (Tools::isSubmit('run_audit')) {
+            $notice = $this->runAudit();
+            $tab = Tools::getValue('back') === 'gsc' ? 'gsc' : 'audit';
+        } elseif (Tools::isSubmit('r404_action')) {
+            $notice = $this->handle404Action();
+            $tab = '404';
+        } elseif (Tools::isSubmit('save_psi_key')) {
+            $notice = $this->savePsiKey();
+            $tab = 'speed';
+        } elseif (Tools::isSubmit('psi_run')) {
+            $notice = $this->runPsi();
+            $tab = 'speed';
+        } elseif (Tools::isSubmit('idx_run')) {
+            $notice = $this->runIndexCheck();
+            $tab = 'gsc';
+        } elseif (Tools::isSubmit('digest_save')) {
+            $notice = $this->saveDigest();
+            $tab = 'digest';
+        } elseif (Tools::isSubmit('digest_send')) {
+            $notice = $this->sendDigestNow();
+            $tab = 'digest';
+        }
+        $baseUrl = $this->context->link->getAdminLink('AdminModules', true, [], ['configure' => $this->name]);
+        return $notice . $this->dashboard($baseUrl, $tab);
+    }
+
+    /** Findings whose code starts with one of the prefixes ($in = true) or with none of them ($in = false). */
+    private function pick(?array $report, array $prefixes, bool $in): array
+    {
+        $out = [];
+        foreach ($report['findings'] ?? [] as $f) {
+            $match = false;
+            foreach ($prefixes as $p) {
+                $match = $match || strpos($f['code'], $p) === 0;
+            }
+            if ($match === $in) {
+                $out[] = $f;
+            }
+        }
+        return $out;
+    }
+
+    /** Header, blocks and horizontal tabs. */
+    private function dashboard(string $action, string $active): string
+    {
+        $report = $this->lastReport();
+        $psi = $this->loadBlob(3);
+        $idxBlob = $this->loadBlob(4);
+        $pending = 0;
+        $redirects = 0;
+        try {
+            $pending = count(Monitor404::pending(500));
+            $redirects = count(Monitor404::redirects());
+        } catch (Throwable $e) {
+            // table not created yet: the 404 tab explains it
+        }
+        $auditFindings = $this->pick($report, ['gsc_', 'psi_', 'idx_'], false);
+        $net = ['pending404' => $pending, 'redirects' => $redirects, 'idx' => $idxBlob['results'] ?? null];
+
+        $headerForm = '<form method="post" action="' . $this->h($action) . '" style="margin:0"><input type="hidden" name="sd_auto" value="' . (Configuration::get('GSC_SD_AUTO') ? 1 : 0) . '">'
+            . '<button class="btn btn-primary" name="run_audit" value="1">Analizar ahora</button></form>';
+        $tabs = [
+            'summary' => ['Resumen', DashboardView::overview($report, $psi, $net), null],
+            'audit' => ['Auditoría', $this->auditPanel($action, $report, $auditFindings), $report ? count($auditFindings) : null],
+            'gsc' => ['Search Console', $this->gscTab($action, $report), null],
+            'speed' => ['Velocidad', $this->speedPanel($action) . SeoReportView::findings($this->pick($report, ['psi_'], true)), null],
+            '404' => ['Errores 404', $this->panel404($action), $pending ?: null],
+            'digest' => ['Informe semanal', $this->digestPanel($action), null],
+            'settings' => ['Ajustes', $this->settingsForm($action) . $this->logTable(), null],
+        ];
+        return DashboardView::layout('Search Dimension', $this->shopHost(), $report ? 'Último análisis: ' . $report['generated'] : 'Sin análisis todavía',
+            $headerForm, $tabs, $active);
+    }
+
+    private function gscTab(string $action, ?array $report): string
+    {
+        $connected = $this->isConfigured();
+        $form = '<form method="post" action="' . $this->h($action) . '" class="form-inline" style="margin-bottom:14px">'
+            . '<input type="hidden" name="sd_auto" value="' . (Configuration::get('GSC_SD_AUTO') ? 1 : 0) . '"><input type="hidden" name="back" value="gsc">'
+            . '<button class="btn btn-primary" name="run_audit" value="1">Actualizar datos</button> '
+            . '<button class="btn btn-default" name="idx_run" value="1" title="Pregunta a Google si sus páginas clave están indexadas">Comprobar indexación</button> '
+            . '<span class="text-muted" style="font-size:12px">' . ($connected ? 'Conectado a ' . $this->h((string) Configuration::get('GSC_SITE_URL')) : 'Sin conexión: configúrala en «Ajustes».') . '</span></form>';
+        $findings = $this->pick($report, ['gsc_', 'idx_'], true);
+        return $form . SeoReportView::renderGsc($report['gsc'] ?? null, (string) ($report['gsc_error'] ?? ''))
+            . ($findings ? '<h4 style="margin:18px 0 8px">Recomendaciones de contenido e indexación</h4>' . SeoReportView::findings($findings)
+                : ($report && $connected ? '<div class="alert alert-success">Sin recomendaciones nuevas con los datos actuales.</div>' : ''));
+    }
+
+    private function saveSettings(): string
+    {
+        $json = trim((string) Tools::getValue('sa_json'));
+        if ($json !== '') {
+            $key = json_decode($json, true);
+            if (!is_array($key) || empty($key['client_email']) || empty($key['private_key'])) {
+                return '<div class="alert alert-danger">El JSON de la cuenta de servicio no es válido (falta client_email o private_key). No se ha guardado nada.</div>';
+            }
+            Configuration::updateValue('GSC_SA_JSON', GscSecret::encrypt($json, $this->secretKey()));
+        }
+        Configuration::updateValue('GSC_SITE_URL', trim((string) Tools::getValue('site_url')));
+        Configuration::updateValue('GSC_SITEMAP_URL', trim((string) Tools::getValue('sitemap_url')));
+        Configuration::updateValue('GSC_MIN_INTERVAL', max(1, (int) Tools::getValue('min_interval')));
+        return '<div class="alert alert-success">Configuración guardada.</div>';
+    }
+
+    private function sendNow(): string
+    {
+        try {
+            $this->submitSitemap(true);
+            return '<div class="alert alert-success">Sitemap enviado a Search Console.</div>';
+        } catch (Throwable $e) {
+            return '<div class="alert alert-danger">' . $this->h($e->getMessage()) . '</div>';
+        }
+    }
+
+    /** Checks the key works and that the service account is an owner of the configured property. */
+    private function testConnection(): string
+    {
+        try {
+            $sites = $this->client()->listSites();
+        } catch (Throwable $e) {
+            return '<div class="alert alert-danger">No se pudo conectar: ' . $this->h($e->getMessage()) . '</div>';
+        }
+        $site = (string) Configuration::get('GSC_SITE_URL');
+        if (!isset($sites[$site])) {
+            return '<div class="alert alert-warning">La conexión funciona, pero la cuenta de servicio no tiene acceso a «' . $this->h($site)
+                . '». Añade su email como propietario en Search Console. Propiedades visibles: '
+                . $this->h($sites ? implode(', ', array_keys($sites)) : 'ninguna') . '.</div>';
+        }
+        if ($sites[$site] !== 'siteOwner') {
+            return '<div class="alert alert-warning">Conectado, pero el permiso es «' . $this->h($sites[$site])
+                . '». Para enviar sitemaps hace falta ser propietario.</div>';
+        }
+        return '<div class="alert alert-success">Conexión correcta: la cuenta es propietaria de ' . $this->h($site) . '.</div>';
+    }
+
+    // ---- SEO audit -----------------------------------------------------------
+
+    private function runAudit(): string
+    {
+        Configuration::updateValue('GSC_SD_AUTO', Tools::getValue('sd_auto') ? 1 : 0);
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(180);
+        }
+        try {
+            $this->performAudit();
+            return '<div class="alert alert-success">Análisis completado.</div>';
+        } catch (Throwable $e) {
+            return '<div class="alert alert-danger">No se pudo completar el análisis: ' . $this->h($e->getMessage()) . '</div>';
+        }
+    }
+
+    /** Runs the audit (with Search Console data if connected) and stores it as the last report. */
+    private function performAudit(): array
+    {
+        $insights = $this->isConfigured() ? new GscInsights($this->client(), (string) Configuration::get('GSC_SITE_URL')) : null;
+        $report = (new SeoAuditor($this->context, null, $insights))->run();
+        $this->saveBlob(1, $report);
+        return $report;
+    }
+
+    private function saveBlob(int $id, array $data): void
+    {
+        Db::getInstance()->execute('REPLACE INTO `' . _DB_PREFIX_ . 'gsc_sync_report` (id_report, data) VALUES (' . $id . ", '"
+            . pSQL(json_encode($data, JSON_UNESCAPED_UNICODE), true) . "')");
+    }
+
+    private function loadBlob(int $id): ?array
+    {
+        $raw = Db::getInstance()->getValue('SELECT data FROM `' . _DB_PREFIX_ . 'gsc_sync_report` WHERE id_report = ' . $id);
+        $data = $raw ? json_decode($raw, true) : null;
+        return is_array($data) ? $data : null;
+    }
+
+    private function lastReport(): ?array
+    {
+        return $this->loadBlob(1);
+    }
+
+    private function auditPanel(string $action, ?array $report, array $findings): string
+    {
+        $head = '';
+        if ($report) {
+            $n = ['high' => 0, 'medium' => 0, 'low' => 0];
+            foreach ($findings as $f) {
+                $n[$f['severity']]++;
+            }
+            $head = '<p style="margin:14px 0 10px"><b style="color:#dc2626">' . $n['high'] . ' prioridad alta</b> · <b style="color:#d97706">' . $n['medium'] . ' media</b> · '
+                . '<span style="color:#6b7280">' . $n['low'] . ' baja</span> · ' . (int) $report['pages_ok'] . ' páginas de muestra y ' . (int) $report['entities'] . ' fichas revisadas</p>';
+        }
+        return '<div class="panel"><h3>Auditoría SEO</h3>'
+            . '<form method="post" action="' . $this->h($action) . '">'
+            . '<div class="checkbox"><label><input type="checkbox" name="sd_auto" value="1"' . (Configuration::get('GSC_SD_AUTO') ? ' checked' : '') . '> '
+            . 'Añadir automáticamente los datos estructurados y etiquetas Open Graph que falten '
+            . '<span class="text-muted">(solo los que el análisis no encuentre ya en el tema, para no duplicarlos)</span></label></div>'
+            . '<button class="btn btn-primary" type="submit" name="run_audit" value="1">Analizar ahora</button> '
+            . '<span class="text-muted">Revisa el catálogo y abre unas pocas páginas de la tienda. Vuelve a analizar si cambias de tema.</span>'
+            . '</form></div>'
+            . ($report ? $head . ($findings ? SeoReportView::findings($findings) : '<div class="alert alert-success">No se han encontrado problemas.</div>')
+                : '<p class="text-muted">Todavía no hay ningún análisis. Pulsa «Analizar ahora».</p>');
+    }
+
+    // ---- Speed (PageSpeed Insights) ----------------------------------------
+
+    private function psiKey(): string
+    {
+        try {
+            return GscSecret::decrypt((string) Configuration::get('GSC_PSI_KEY'), $this->secretKey());
+        } catch (RuntimeException $e) {
+            return '';
+        }
+    }
+
+    private function savePsiKey(): string
+    {
+        $key = trim((string) Tools::getValue('psi_key'));
+        if ($key === '') {
+            return '<div class="alert alert-info">No has escrito ninguna clave: se conserva la actual.</div>';
+        }
+        if (!preg_match('/^[A-Za-z0-9_\-]{20,100}$/', $key)) {
+            return '<div class="alert alert-danger">La clave de API no tiene un formato válido. No se ha guardado.</div>';
+        }
+        Configuration::updateValue('GSC_PSI_KEY', GscSecret::encrypt($key, $this->secretKey()));
+        return '<div class="alert alert-success">Clave de PageSpeed guardada.</div>';
+    }
+
+    /** Measures home, a product and a category on mobile. Google opens the public page, so the shop must be reachable. */
+    private function runPsi(): string
+    {
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(300);
+        }
+        $urls = array_intersect_key((new SeoAuditor($this->context))->sampleUrls(), ['home' => 1, 'product' => 1, 'category' => 1]);
+        $client = new PsiClient($this->psiKey());
+        $pages = [];
+        foreach ($urls as $kind => $url) {
+            try {
+                $pages[$kind] = $client->run($url, 'mobile');
+            } catch (Throwable $e) {
+                $pages[$kind] = ['error' => $e->getMessage()];
+            }
+        }
+        $this->saveBlob(3, ['measured' => date('Y-m-d H:i'), 'urls' => $urls, 'pages' => $pages]);
+        $failed = count(array_filter($pages, function ($p) { return isset($p['error']); }));
+        return $failed === count($pages)
+            ? '<div class="alert alert-danger">No se pudo medir ninguna página: ' . $this->h((string) reset($pages)['error']) . '</div>'
+            : '<div class="alert alert-success">Velocidad medida. Vuelve a pulsar «Analizar ahora» para incluirla en las recomendaciones.</div>';
+    }
+
+    private function speedPanel(string $action): string
+    {
+        $has = $this->psiKey() !== '';
+        return '<div class="panel"><h3>Velocidad (Core Web Vitals)</h3>'
+            . '<form method="post" action="' . $this->h($action) . '" class="form-inline" style="margin-bottom:12px">'
+            . '<input class="form-control" type="password" autocomplete="off" name="psi_key" style="width:280px" placeholder="'
+            . ($has ? 'Clave de API guardada (vacío = conservar)' : 'Clave de API de PageSpeed (opcional)') . '"> '
+            . '<button class="btn btn-default" name="save_psi_key" value="1">Guardar clave</button> '
+            . '<button class="btn btn-primary" name="psi_run" value="1">Medir velocidad ahora</button></form>'
+            . '<p class="text-muted" style="font-size:12px">Funciona sin clave, pero Google limita mucho las peticiones; una clave gratuita (Google Cloud → API «PageSpeed Insights») evita los errores de cuota. '
+            . 'Google abre las páginas desde internet: no funciona en tiendas en mantenimiento o con contraseña.</p>'
+            . PsiView::render($this->loadBlob(3)) . '</div>';
+    }
+
+    // ---- Index status (URL Inspection) ---------------------------------------
+
+    private function runIndexCheck(): string
+    {
+        if (!$this->isConfigured()) {
+            return '<div class="alert alert-warning">Primero configura la conexión con Search Console (más abajo).</div>';
+        }
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(180);
+        }
+        $urls = (new SeoAuditor($this->context))->sampleUrls();
+        unset($urls['contact']);
+        $labels = [];
+        foreach ($urls as $kind => $url) {
+            $labels[$url] = TechRules::KIND_NAMES[$kind] ?? $kind;
+        }
+        $db = Db::getInstance();
+        $shop = (int) $this->context->shop->id;
+        $lang = (int) Configuration::get('PS_LANG_DEFAULT');
+        foreach ($db->executeS('SELECT id_product FROM `' . _DB_PREFIX_ . "product_shop` WHERE id_shop = $shop AND active = 1
+            AND visibility IN ('both','catalog') ORDER BY date_upd DESC LIMIT 6") ?: [] as $r) {
+            $u = $this->context->link->getProductLink((int) $r['id_product'], null, null, null, $lang, $shop);
+            $labels[$u] = $labels[$u] ?? 'Producto reciente #' . (int) $r['id_product'];
+        }
+        $important = ['Inicio', 'Categoría', 'Producto'];
+        $client = $this->client();
+        $site = (string) Configuration::get('GSC_SITE_URL');
+        $results = [];
+        foreach ($labels as $url => $label) {
+            try {
+                $results[$label] = $client->inspectUrl($site, $url) + ['url' => $url, 'important' => in_array($label, $important, true)];
+            } catch (Throwable $e) {
+                $results[$label] = ['error' => $e->getMessage(), 'url' => $url];
+                if (strpos($e->getMessage(), '403') !== false || strpos($e->getMessage(), '401') !== false) {
+                    break; // permission problem: no point asking for the rest
+                }
+            }
+        }
+        $this->saveBlob(4, ['measured' => date('Y-m-d H:i'), 'results' => $results]);
+        $errors = array_filter($results, function ($r) { return isset($r['error']); });
+        if (count($errors) === count($results)) {
+            return '<div class="alert alert-danger">No se pudo comprobar la indexación: ' . $this->h((string) reset($errors)['error']) . '</div>';
+        }
+        return '<div class="alert alert-success">Indexación comprobada (' . (count($results) - count($errors)) . ' páginas). Pulsa «Analizar ahora» para ver las recomendaciones.</div>';
+    }
+
+    // ---- Weekly report -------------------------------------------------------
+
+    private function cronUrl(): string
+    {
+        if (!Configuration::get('GSC_CRON_TOKEN')) { // the upgrade script normally creates it
+            Configuration::updateValue('GSC_CRON_TOKEN', bin2hex(random_bytes(16)));
+        }
+        return $this->context->link->getModuleLink($this->name, 'cron', ['token' => (string) Configuration::get('GSC_CRON_TOKEN')]);
+    }
+
+    private function saveDigest(): string
+    {
+        $email = trim((string) Tools::getValue('report_email'));
+        if ($email !== '' && !Validate::isEmail($email)) {
+            return '<div class="alert alert-danger">El email no es válido.</div>';
+        }
+        Configuration::updateValue('GSC_REPORT_EMAIL', $email);
+        return '<div class="alert alert-success">' . ($email === '' ? 'Informe semanal desactivado.' : 'Destinatario guardado.') . '</div>';
+    }
+
+    private function sendDigestNow(): string
+    {
+        try {
+            return '<div class="alert alert-info">' . $this->h($this->runScheduledReport()) . '</div>';
+        } catch (Throwable $e) {
+            return '<div class="alert alert-danger">' . $this->h($e->getMessage()) . '</div>';
+        }
+    }
+
+    /** Audits, compares with the previous report and emails the summary. Called by the cron URL and the test button. */
+    public function runScheduledReport(): string
+    {
+        $to = (string) Configuration::get('GSC_REPORT_EMAIL');
+        if ($to === '') {
+            return 'Sin destinatario: indica un email en el panel «Informe semanal».';
+        }
+        $prev = $this->loadBlob(1);
+        $report = $this->performAudit();
+        $d = DigestBuilder::build($report, $prev, (string) Configuration::get('PS_SHOP_NAME'), 'Módulos → Search Dimension en el panel de administración');
+        $lang = (int) Configuration::get('PS_LANG_DEFAULT');
+        $dir = __DIR__ . '/mails/';
+        $iso = (string) Language::getIsoById($lang);
+        if ($iso !== '' && !is_dir($dir . $iso)) { // PrestaShop wants a template per language: reuse the English one
+            @mkdir($dir . $iso, 0755, true);
+            foreach (['html', 'txt'] as $ext) {
+                @copy($dir . 'en/gsc_digest.' . $ext, $dir . $iso . '/gsc_digest.' . $ext);
+            }
+        }
+        $sent = Mail::Send($lang, 'gsc_digest', $d['subject'], ['{report}' => $d['html'], '{report_txt}' => $d['text']], $to,
+            null, null, null, null, null, $dir, false, (int) $this->context->shop->id);
+        if (!$sent) {
+            throw new RuntimeException('PrestaShop no pudo enviar el email: revisa la configuración de correo (Parámetros avanzados → E-mail).');
+        }
+        return 'Informe enviado a ' . $to . ' (puntuación ' . $report['score'] . '/100).';
+    }
+
+    private function digestPanel(string $action): string
+    {
+        $url = $this->cronUrl();
+        return '<div class="panel"><h3>Informe semanal por email</h3>'
+            . '<form method="post" action="' . $this->h($action) . '" class="form-inline">'
+            . '<input class="form-control" style="width:280px" type="email" name="report_email" placeholder="tu@email.com" value="' . $this->h((string) Configuration::get('GSC_REPORT_EMAIL')) . '"> '
+            . '<button class="btn btn-default" name="digest_save" value="1">Guardar</button> '
+            . '<button class="btn btn-default" name="digest_send" value="1">Enviar ahora</button></form>'
+            . '<p class="text-muted" style="font-size:12px;margin-top:10px">Resume la puntuación, los problemas nuevos y resueltos y los clics de Search Console. Para que se envíe solo, programa una tarea (cron) en tu hosting, '
+            . 'por ejemplo cada lunes a las 8:00:</p>'
+            . '<pre style="font-size:11px;white-space:pre-wrap">0 8 * * 1 curl -s "' . $this->h($url) . '" &gt; /dev/null</pre>'
+            . '<p class="text-muted" style="font-size:12px">La dirección lleva un código secreto: no la compartas.</p></div>';
+    }
+
+    // ---- 404 monitor ---------------------------------------------------------
+
+    private function shopHost(): string
+    {
+        return (string) parse_url($this->context->link->getBaseLink(), PHP_URL_HOST);
+    }
+
+    /** On a 404 page: apply the redirect chosen for this URL, or count the visit. */
+    private function handle404(): void
+    {
+        if (http_response_code() !== 404 || Tools::getValue('gsc_scan') || ($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
+            return;
+        }
+        $path = Rules404::normalizePath((string) ($_SERVER['REQUEST_URI'] ?? ''));
+        if ($path === null || Rules404::isNoise($path)) {
+            return;
+        }
+        $row = Monitor404::find($path);
+        if ($row && (int) $row['code'] > 0) {
+            Monitor404::served((int) $row['id_404']);
+            if ((int) $row['code'] === 410) {
+                header('HTTP/1.1 410 Gone'); // the page is rendered, but Google learns it is gone for good
+                return;
+            }
+            $target = $this->absoluteUrl((string) $row['target']);
+            if ($target !== '' && Rules404::normalizePath($target) !== $path) {
+                header('Location: ' . $target, true, (int) $row['code']);
+                exit;
+            }
+            return;
+        }
+        $referer = (string) ($_SERVER['HTTP_REFERER'] ?? '');
+        Monitor404::log($path, $referer, $referer !== '' && Rules404::isExternalReferer($referer, $this->shopHost()));
+    }
+
+    private function absoluteUrl(string $target): string
+    {
+        if ($target === '' || $target[0] !== '/') {
+            return $target;
+        }
+        return rtrim($this->context->link->getBaseLink(), '/') . $target;
+    }
+
+    private function handle404Action(): string
+    {
+        $id = (int) Tools::getValue('r404_id');
+        $do = (string) Tools::getValue('r404_action');
+        if ($do === 'ignore') {
+            Monitor404::ignore($id);
+            return '<div class="alert alert-success">URL ignorada.</div>';
+        }
+        if ($do === 'clear') {
+            Monitor404::clearRedirect($id);
+            return '<div class="alert alert-success">Redirección eliminada: la URL vuelve a la lista de pendientes.</div>';
+        }
+        if ($do === 'gone') {
+            Monitor404::save($id, '', 410);
+            return '<div class="alert alert-success">Marcada como eliminada (410).</div>';
+        }
+        if ($do === 'redirect') {
+            $target = Rules404::validateTarget((string) Tools::getValue('r404_target'), $this->shopHost());
+            if ($target === null) {
+                return '<div class="alert alert-danger">Destino no válido. Usa una ruta de esta tienda (/categoria) o una URL de este mismo dominio.</div>';
+            }
+            $code = (int) Tools::getValue('r404_code', 301);
+            Monitor404::save($id, $target, in_array($code, [301, 302], true) ? $code : 301);
+            return '<div class="alert alert-success">Redirección guardada.</div>';
+        }
+        return '';
+    }
+
+    /** Live products and categories with their slugs, to suggest redirect targets. */
+    private function suggestionCandidates(): array
+    {
+        $db = Db::getInstance();
+        $p = _DB_PREFIX_;
+        $lang = (int) Configuration::get('PS_LANG_DEFAULT');
+        $shop = (int) $this->context->shop->id;
+        $out = [];
+        foreach ($db->executeS("SELECT pl.id_product AS id, pl.link_rewrite AS slug FROM {$p}product_lang pl
+            JOIN {$p}product_shop ps ON ps.id_product = pl.id_product AND ps.id_shop = $shop
+            WHERE pl.id_lang = $lang AND pl.id_shop = $shop AND ps.active = 1 LIMIT 20000") ?: [] as $r) {
+            $out[] = ['type' => 'product', 'id' => (int) $r['id'], 'slug' => (string) $r['slug']];
+        }
+        foreach ($db->executeS("SELECT cl.id_category AS id, cl.link_rewrite AS slug FROM {$p}category_lang cl
+            JOIN {$p}category c ON c.id_category = cl.id_category
+            WHERE cl.id_lang = $lang AND cl.id_shop = $shop AND c.active = 1 AND c.id_parent > 0 LIMIT 20000") ?: [] as $r) {
+            $out[] = ['type' => 'category', 'id' => (int) $r['id'], 'slug' => (string) $r['slug']];
+        }
+        return $out;
+    }
+
+    private function suggestedPath(array $match): string
+    {
+        $link = $this->context->link;
+        $lang = (int) Configuration::get('PS_LANG_DEFAULT');
+        $url = $match['type'] === 'product'
+            ? $link->getProductLink((int) $match['id'], null, null, null, $lang)
+            : $link->getCategoryLink((int) $match['id'], null, $lang);
+        return (string) parse_url($url, PHP_URL_PATH);
+    }
+
+    private function panel404(string $action): string
+    {
+        try {
+            return $this->renderPanel404($action);
+        } catch (Throwable $e) {
+            return '<div class="panel"><h3>Monitor de 404</h3><div class="alert alert-warning">No se pudo cargar: ' . $this->h($e->getMessage())
+                . '. Si acabas de subir una versión nueva, actualiza el módulo desde el gestor de módulos.</div></div>';
+        }
+    }
+
+    private function renderPanel404(string $action): string
+    {
+        Monitor404::purge();
+        $pending = Monitor404::pending(25);
+        $active = Monitor404::redirects();
+        $h = '<div class="panel"><h3>Monitor de 404</h3>'
+            . '<p class="text-muted">Registra las URLs que no existen y reciben visitas (clientes y Google). Redirige cada una a su página equivalente con un 301, '
+            . 'o márcala como eliminada (410) si ya no hay sustituto. Se ordenan primero las que tienen enlaces desde otras webs.</p>';
+        if (!$pending) {
+            $h .= '<p class="text-muted">No hay 404 pendientes en los últimos 30 días.</p>';
+        } else {
+            $cands = $this->suggestionCandidates();
+            $h .= '<table class="table"><thead><tr><th>URL</th><th>Visitas</th><th>Enlace desde</th><th>Redirigir a</th></tr></thead><tbody>';
+            foreach ($pending as $r) {
+                $match = RedirectSuggester::suggest($r['path'], $cands);
+                $suggest = $match ? $this->suggestedPath($match) : '';
+                $h .= '<tr><td>' . $this->h($r['path']) . '</td><td>' . (int) $r['hits'] . '</td><td>'
+                    . ($r['external_ref'] ? $this->h((string) (parse_url($r['referer'], PHP_URL_HOST) ?: $r['referer'])) : '<span class="text-muted">–</span>') . '</td><td>'
+                    . '<form method="post" action="' . $this->h($action) . '" class="form-inline">'
+                    . '<input type="hidden" name="r404_id" value="' . (int) $r['id_404'] . '">'
+                    . '<input class="form-control input-sm" style="width:230px" name="r404_target" placeholder="/ruta-destino" value="' . $this->h($suggest) . '"> '
+                    . '<select class="form-control input-sm" name="r404_code"><option value="301">301 permanente</option><option value="302">302 temporal</option></select> '
+                    . '<button class="btn btn-primary btn-sm" name="r404_action" value="redirect">Redirigir</button> '
+                    . '<button class="btn btn-default btn-sm" name="r404_action" value="gone" title="El producto ya no existe y no hay sustituto">Eliminada (410)</button> '
+                    . '<button class="btn btn-default btn-sm" name="r404_action" value="ignore">Ignorar</button>'
+                    . ($match ? '<div class="text-muted" style="font-size:11px">Sugerido por parecido con ' . $this->h($match['type'] === 'product' ? 'producto' : 'categoría') . ' «' . $this->h($match['slug']) . '»</div>' : '')
+                    . '</form></td></tr>';
+            }
+            $h .= '</tbody></table>';
+        }
+        if ($active) {
+            $h .= '<details><summary style="cursor:pointer">Redirecciones activas (' . count($active) . ')</summary><table class="table" style="margin-top:8px"><thead><tr><th>URL</th><th>Destino</th><th>Código</th><th>Aplicadas</th><th></th></tr></thead><tbody>';
+            foreach ($active as $r) {
+                $h .= '<tr><td>' . $this->h($r['path']) . '</td><td>' . $this->h($r['code'] == 410 ? '—' : $r['target']) . '</td><td>' . (int) $r['code'] . '</td><td>' . (int) $r['served'] . '</td><td>'
+                    . '<form method="post" action="' . $this->h($action) . '"><input type="hidden" name="r404_id" value="' . (int) $r['id_404'] . '">'
+                    . '<button class="btn btn-default btn-sm" name="r404_action" value="clear">Quitar</button></form></td></tr>';
+            }
+            $h .= '</tbody></table></details>';
+        }
+        return $h . '</div>';
+    }
+
+    // ---- Structured data & Open Graph (only what the audit found missing) ----
+
+    private function currentKind(): string
+    {
+        $map = ['index' => 'home', 'product' => 'product', 'category' => 'category', 'cms' => 'cms', 'contact' => 'contact'];
+        $page = (string) ($this->context->controller->php_self ?? '');
+        return $map[$page] ?? '';
+    }
+
+    public function hookDisplayHeader($params)
+    {
+        // Markup must never break the storefront page.
+        try {
+            $this->handle404();
+            return $this->headMarkup();
+        } catch (Throwable $e) {
+            error_log('Search Console Sync displayHeader: ' . $e->getMessage());
+            return '';
+        }
+    }
+
+    private function headMarkup(): string
+    {
+        if (!Configuration::get('GSC_SD_AUTO') || Tools::getValue('gsc_scan')) {
+            return '';
+        }
+        $scan = json_decode((string) Configuration::get('GSC_SCAN'), true);
+        $kind = $this->currentKind();
+        if (!is_array($scan) || $kind === '' || !isset($scan[$kind])) {
+            return ''; // no audit yet, or this kind of page was not analysed: add nothing
+        }
+        $has = function (string $t) use ($scan, $kind) { return in_array($t, $scan[$kind]['types'], true); };
+        $ctx = $this->context;
+        $link = $ctx->link;
+        $lang = (int) $ctx->language->id;
+        $name = (string) Configuration::get('PS_SHOP_NAME');
+        $base = $link->getBaseLink();
+        $out = [];
+        $og = ['og:site_name' => $name, 'og:type' => 'website'];
+        $page = method_exists($ctx->controller, 'getTemplateVarPage') ? $ctx->controller->getTemplateVarPage() : [];
+        $og['og:title'] = (string) ($page['meta']['title'] ?? '');
+        $og['og:description'] = (string) ($page['meta']['description'] ?? '');
+        $og['og:url'] = Tools::getShopProtocol() . ($_SERVER['HTTP_HOST'] ?? '') . strtok((string) ($_SERVER['REQUEST_URI'] ?? '/'), '?');
+        $logo = Configuration::get('PS_LOGO') ? $link->getMediaLink(_PS_IMG_ . Configuration::get('PS_LOGO')) : null;
+        $og['og:image'] = (string) $logo;
+
+        if ($kind === 'home') {
+            if (!$has('Organization')) {
+                $out[] = StructuredData::script(StructuredData::organization($name, $base, $logo));
+            }
+            if (!$has('WebSite')) {
+                $out[] = StructuredData::script(StructuredData::website($name, $base));
+            }
+            if (!empty($scan['_local_missing'])) {
+                foreach ($this->storeData($lang) as $store) {
+                    $out[] = StructuredData::script(StructuredData::localBusiness($store));
+                }
+            }
+        } elseif ($kind === 'product') {
+            $product = $this->productData((int) Tools::getValue('id_product'), $lang);
+            if ($product) {
+                $og['og:type'] = 'product';
+                $og['og:image'] = $product['image'] ?: $og['og:image'];
+                $og['product:price:amount'] = number_format($product['price'], 2, '.', '');
+                $og['product:price:currency'] = $product['currency'];
+                if (!$has('Product')) {
+                    $out[] = StructuredData::script(StructuredData::product($product));
+                }
+                if (!$has('BreadcrumbList')) {
+                    $out[] = StructuredData::script(StructuredData::breadcrumb($this->trail($product['id_category'], $lang, [$product['name'], $product['url']])));
+                }
+            }
+        } elseif ($kind === 'category' && !$has('BreadcrumbList')) {
+            $id = (int) Tools::getValue('id_category');
+            if ($id) {
+                $out[] = StructuredData::script(StructuredData::breadcrumb($this->trail($id, $lang, null)));
+            }
+        }
+        $out[] = StructuredData::openGraph($og, $scan[$kind]['og']);
+        return implode("\n", array_filter($out)) . "\n";
+    }
+
+    /** Home › parent categories › (current page), from real category data. */
+    private function trail(int $idCategory, int $lang, ?array $last): array
+    {
+        $link = $this->context->link;
+        $root = (int) Configuration::get('PS_ROOT_CATEGORY');
+        $home = (int) Configuration::get('PS_HOME_CATEGORY');
+        $items = [['Inicio', $link->getBaseLink()]];
+        $cat = new Category($idCategory, $lang);
+        $parents = array_reverse($cat->getParentsCategories($lang));
+        foreach ($parents as $c) {
+            if ((int) $c['id_category'] === $root || (int) $c['id_category'] === $home) {
+                continue;
+            }
+            $items[] = [(string) $c['name'], $link->getCategoryLink((int) $c['id_category'], null, $lang)];
+        }
+        if ($last) {
+            $items[] = $last;
+        }
+        return $items;
+    }
+
+    private function productData(int $id, int $lang): ?array
+    {
+        $prod = new Product($id, false, $lang);
+        if (!Validate::isLoadedObject($prod) || !$prod->active) {
+            return null;
+        }
+        $link = $this->context->link;
+        $image = '';
+        $cover = Product::getCover($id);
+        if ($cover) {
+            $type = method_exists('ImageType', 'getFormattedName') ? ImageType::getFormattedName('large') : 'large_default';
+            $image = $link->getImageLink((string) $prod->link_rewrite, $id . '-' . $cover['id_image'], $type);
+        }
+        $inStock = StockAvailable::getQuantityAvailableByProduct($id) > 0 || StockAvailable::outOfStock($id) == 1
+            || (StockAvailable::outOfStock($id) == 2 && (bool) Configuration::get('PS_ORDER_OUT_OF_STOCK'));
+        return [
+            'id_category' => (int) $prod->id_category_default,
+            'name' => (string) $prod->name, 'url' => $link->getProductLink($prod, null, null, null, $lang),
+            'image' => $image, 'description' => mb_substr(ContentRules::text((string) ($prod->description_short ?: $prod->description)), 0, 300),
+            'sku' => (string) $prod->reference, 'ean13' => (string) $prod->ean13,
+            'brand' => $prod->id_manufacturer ? (string) Manufacturer::getNameById((int) $prod->id_manufacturer) : '',
+            'price' => (float) Product::getPriceStatic($id, true, null, 2), 'currency' => $this->context->currency->iso_code,
+            'in_stock' => $inStock,
+        ];
+    }
+
+    /** Active physical stores. Store name/address live in store_lang on recent versions and in store on old ones. */
+    private function storeData(int $lang): array
+    {
+        $db = Db::getInstance();
+        $p = _DB_PREFIX_;
+        // Recent versions keep name/address/hours in store_lang; older ones in store itself.
+        $legacy = !$db->executeS("SHOW TABLES LIKE '{$p}store_lang'");
+        $rows = $legacy
+            ? $db->executeS("SELECT s.* FROM {$p}store s WHERE s.active = 1")
+            : $db->executeS("SELECT s.*, sl.name, sl.address1, sl.hours FROM {$p}store s
+                JOIN {$p}store_lang sl ON sl.id_store = s.id_store AND sl.id_lang = $lang WHERE s.active = 1");
+        $url = $this->context->link->getPageLink('stores', true, $lang);
+        $out = [];
+        foreach ($rows ?: [] as $r) {
+            $out[] = ['name' => (string) $r['name'], 'url' => $url, 'street' => (string) $r['address1'], 'city' => (string) $r['city'],
+                'postcode' => (string) $r['postcode'], 'country' => (string) Country::getIsoById((int) $r['id_country']),
+                'phone' => (string) $r['phone'], 'lat' => (float) $r['latitude'], 'lng' => (float) $r['longitude'],
+                'hours' => StoreHours::specs($r['hours'] ?? '')];
+        }
+        return $out;
+    }
+
+    private function serviceAccountEmail(): string
+    {
+        $key = $this->serviceKey();
+        return (string) ($key['client_email'] ?? '');
+    }
+
+    private function settingsForm(string $action): string
+    {
+        $email = $this->serviceAccountEmail();
+        $has = $email !== '' ? 'Clave guardada (déjalo vacío para conservarla)' : 'Pega aquí el JSON de la cuenta de servicio';
+        $sitemapDefault = Configuration::get('GSC_SITEMAP_URL') ?: $this->sitemapUrl();
+        return '<div class="panel"><h3>Search Console Sync</h3>'
+            . '<form method="post" action="' . $this->h($action) . '">'
+            . '<p class="text-muted">1) Crea una cuenta de servicio en Google Cloud y activa la API «Google Search Console». '
+            . '2) Añade su email como <b>propietario</b> de la propiedad en Search Console.'
+            . ($email !== '' ? '<br>Email de la cuenta guardada: <b>' . $this->h($email) . '</b>' : '') . '</p>'
+            . '<div class="form-group"><label>Propiedad de Search Console</label>'
+            . '<input class="form-control" name="site_url" placeholder="sc-domain:ejemplo.es  o  https://www.ejemplo.es/" value="' . $this->h((string) Configuration::get('GSC_SITE_URL')) . '"></div>'
+            . '<div class="form-group"><label>URL del sitemap</label>'
+            . '<input class="form-control" name="sitemap_url" value="' . $this->h((string) $sitemapDefault) . '">'
+            . '<p class="help-block">Por defecto, el sitemap de este módulo, con la fecha real de modificación de cada URL.</p></div>'
+            . '<div class="form-group"><label>Cuenta de servicio (JSON)</label>'
+            . '<textarea class="form-control" rows="4" name="sa_json" placeholder="' . $this->h($has) . '"></textarea></div>'
+            . '<div class="form-group"><label>Mínimo entre envíos del sitemap (minutos)</label>'
+            . '<input class="form-control" style="width:120px" type="number" min="1" name="min_interval" value="' . (int) Configuration::get('GSC_MIN_INTERVAL') . '"></div>'
+            . '<button class="btn btn-primary" type="submit" name="save_gsc" value="1">Guardar</button> '
+            . '<button class="btn btn-default" type="submit" name="test_gsc" value="1">Probar conexión</button> '
+            . '<button class="btn btn-default" type="submit" name="send_now" value="1">Enviar sitemap ahora</button>'
+            . '</form></div>';
+    }
+
+    private function logTable(): string
+    {
+        $rows = Db::getInstance()->executeS(
+            'SELECT * FROM `' . _DB_PREFIX_ . 'gsc_sync_log` ORDER BY id_log DESC LIMIT 30'
+        ) ?: [];
+        $html = '<div class="panel"><h3>Últimos envíos</h3><table class="table"><thead><tr><th>Fecha</th><th>Tipo</th><th>Destino</th><th>Resultado</th></tr></thead><tbody>';
+        foreach ($rows as $r) {
+            $html .= '<tr><td>' . $this->h($r['date_add']) . '</td><td>' . $this->h($r['type']) . '</td><td>' . $this->h($r['target'])
+                . '</td><td>' . ($r['ok'] ? 'OK' : '<span class="text-danger">' . $this->h($r['message']) . '</span>') . '</td></tr>';
+        }
+        return $html . ($rows ? '' : '<tr><td colspan="4" class="text-muted">Sin envíos todavía.</td></tr>') . '</tbody></table></div>';
+    }
+
+    private function h(string $s): string
+    {
+        return htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
+    }
+
+    // ---- Sitemap -------------------------------------------------------------
+
+    public function sitemapUrl(): string
+    {
+        return $this->context->link->getModuleLink($this->name, 'sitemap');
+    }
+
+    /** Active, visible URLs of the current shop with their real modification date. */
+    public function collectSitemapEntries(): array
+    {
+        $db = Db::getInstance();
+        $p = _DB_PREFIX_;
+        $link = $this->context->link;
+        $lang = (int) Configuration::get('PS_LANG_DEFAULT');
+        $shop = (int) $this->context->shop->id;
+        $entries = [['loc' => $link->getBaseLink($shop), 'lastmod' => null]];
+
+        $products = $db->executeS(
+            "SELECT p.id_product, ps.date_upd FROM {$p}product p
+             JOIN {$p}product_shop ps ON ps.id_product = p.id_product AND ps.id_shop = $shop
+             WHERE ps.active = 1 AND ps.visibility IN ('both', 'catalog') ORDER BY p.id_product"
+        ) ?: [];
+        foreach ($products as $r) {
+            $entries[] = ['loc' => $link->getProductLink((int) $r['id_product'], null, null, null, $lang, $shop), 'lastmod' => $r['date_upd']];
+        }
+
+        $home = (int) Configuration::get('PS_HOME_CATEGORY');
+        $cats = $db->executeS(
+            "SELECT c.id_category, cs.date_upd FROM {$p}category c
+             JOIN {$p}category_shop cs ON cs.id_category = c.id_category AND cs.id_shop = $shop
+             WHERE c.active = 1 AND c.id_category <> $home AND c.is_root_category = 0 ORDER BY c.id_category"
+        ) ?: [];
+        foreach ($cats as $r) {
+            $entries[] = ['loc' => $link->getCategoryLink((int) $r['id_category'], null, $lang, null, $shop), 'lastmod' => $r['date_upd']];
+        }
+
+        // CMS pages have no modification date, so no lastmod is sent for them.
+        $cms = $db->executeS(
+            "SELECT c.id_cms FROM {$p}cms c JOIN {$p}cms_shop cs ON cs.id_cms = c.id_cms AND cs.id_shop = $shop
+             WHERE c.active = 1 ORDER BY c.id_cms"
+        ) ?: [];
+        foreach ($cms as $r) {
+            $entries[] = ['loc' => $link->getCMSLink((int) $r['id_cms'], null, null, $lang, $shop), 'lastmod' => null];
+        }
+        return $entries;
+    }
+
+    // ---- Hooks -------------------------------------------------------------
+
+    // Every catalogue change means the sitemap is stale.
+    public function hookActionObjectProductAddAfter($params)
+    {
+        $this->onChange();
+    }
+
+    public function hookActionObjectProductUpdateAfter($params)
+    {
+        $this->onChange();
+    }
+
+    public function hookActionObjectProductDeleteAfter($params)
+    {
+        $this->onChange();
+    }
+
+    public function hookActionObjectCategoryAddAfter($params)
+    {
+        $this->onChange();
+    }
+
+    public function hookActionObjectCategoryUpdateAfter($params)
+    {
+        $this->onChange();
+    }
+
+    public function hookActionObjectCmsAddAfter($params)
+    {
+        $this->onChange();
+    }
+
+    public function hookActionObjectCmsUpdateAfter($params)
+    {
+        $this->onChange();
+    }
+
+    /** Never lets a Google failure break saving in the back office. */
+    private function onChange(): void
+    {
+        try {
+            if ($this->isConfigured()) {
+                $this->submitSitemap(false);
+            }
+        } catch (Throwable $e) {
+            error_log('Search Console Sync: ' . $e->getMessage());
+        }
+    }
+
+    // ---- Sending -----------------------------------------------------------
+
+    /** Shop secret used to encrypt the stored key: the cookie key (PrestaShop 1.7-9). */
+    private function secretKey(): string
+    {
+        foreach (['_COOKIE_KEY_', '_NEW_COOKIE_KEY_'] as $const) {
+            if (defined($const) && constant($const) !== '') {
+                return (string) constant($const);
+            }
+        }
+        throw new RuntimeException('No se encontró la clave de cookies de PrestaShop para cifrar la clave de Google.');
+    }
+
+    private function serviceKey(): array
+    {
+        try {
+            $plain = GscSecret::decrypt((string) Configuration::get('GSC_SA_JSON'), $this->secretKey());
+        } catch (RuntimeException $e) {
+            return [];
+        }
+        $key = json_decode($plain, true);
+        return is_array($key) ? $key : [];
+    }
+
+    private function isConfigured(): bool
+    {
+        return $this->serviceKey() && Configuration::get('GSC_SITE_URL') && Configuration::get('GSC_SITEMAP_URL');
+    }
+
+    private function client(): GscClient
+    {
+        $key = $this->serviceKey();
+        if (!$key) {
+            throw new RuntimeException('Falta la cuenta de servicio de Google (o no se puede descifrar: ¿cambió la clave de cookies?).');
+        }
+        return new GscClient($key);
+    }
+
+    /** Throttled unless forced, so a bulk import does not call Google once per product. */
+    private function submitSitemap(bool $force): void
+    {
+        if (!$this->isConfigured()) {
+            throw new RuntimeException('Completa la configuración (propiedad, sitemap y cuenta de servicio).');
+        }
+        $last = (int) Configuration::get('GSC_LAST_SITEMAP');
+        if (!$force && time() - $last < (int) Configuration::get('GSC_MIN_INTERVAL') * 60) {
+            return;
+        }
+        $target = (string) Configuration::get('GSC_SITEMAP_URL');
+        try {
+            $this->client()->submitSitemap((string) Configuration::get('GSC_SITE_URL'), $target);
+            Configuration::updateValue('GSC_LAST_SITEMAP', time());
+            $this->log('sitemap', $target, true, '');
+        } catch (Throwable $e) {
+            $this->log('sitemap', $target, false, $e->getMessage());
+            throw $e;
+        }
+    }
+
+    private function log(string $type, string $target, bool $ok, string $message): void
+    {
+        Db::getInstance()->insert('gsc_sync_log', [
+            'type' => pSQL($type), 'target' => pSQL(mb_substr($target, 0, 255)),
+            'ok' => (int) $ok, 'message' => pSQL(mb_substr($message, 0, 255)), 'date_add' => date('Y-m-d H:i:s'),
+        ]);
+    }
+}
