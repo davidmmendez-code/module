@@ -116,3 +116,8 @@ automático, estrellas de valoración desde un módulo de opiniones y feed para 
 
 - «Categorías sin texto descriptivo»: cada categoría ofrece un borrador con datos reales de la tienda (nº de productos activos, marcas más frecuentes, subcategorías). Lo que solo el dueño sabe va como «[COMPLETAR: …]» y no se puede guardar mientras queden marcas ni con menos de 60 palabras. Se guarda en la descripción de la categoría (solo etiquetas simples, sin atributos) y se puede deshacer en «Cambios aplicados».
 - Opción en «Errores 404»: al borrar un producto, su dirección se redirige con un 301 a su categoría principal (desactivada por defecto; no actúa si la categoría principal es Inicio). Los productos solo desactivados siguen apareciendo en el monitor de 404.
+
+## 1.12.0: texto alternativo de imágenes y enlaces internos
+
+- «Imágenes de producto sin texto alternativo»: el panel de la Auditoría rellena (hasta 3000 por pulsación) solo los textos vacíos con el nombre del producto («… - vista 2» en las siguientes fotos). Se registra el lote y «Deshacer» vacía solo los que siguen siendo lo que escribió el módulo; los que cambiaste a mano se respetan. Solo idioma por defecto.
+- «Textos que mencionan una categoría sin enlazarla»: detecta en descripciones de productos, categorías y páginas de contenido el nombre de una categoría (palabra completa, mínimo 5 letras, la más larga primero) sin un enlace a ella, y dice a qué dirección enlazar. Máximo 3 por página. Solo analiza el texto guardado en PrestaShop: los textos hechos con constructores de páginas (p. ej. Creative Elements) no se ven.

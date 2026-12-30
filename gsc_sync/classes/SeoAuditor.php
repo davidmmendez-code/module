@@ -9,6 +9,7 @@ require_once __DIR__ . '/PsiRules.php';
 require_once __DIR__ . '/IndexRules.php';
 require_once __DIR__ . '/StructureRules.php';
 require_once __DIR__ . '/SchemaRules.php';
+require_once __DIR__ . '/LinkSuggester.php';
 
 /**
  * Runs the audit: reads the catalogue from the database, opens a few sample pages of the shop
@@ -63,6 +64,7 @@ class SeoAuditor
             $gscFindings,
             array_filter([$this->finding404()]),
             $this->structureFindings(),
+            array_filter([LinkSuggester::analyze($rows), $this->imageAltFinding()]),
             $this->savedFindings()
         ));
         $this->saveScan($pages);
@@ -86,6 +88,38 @@ class SeoAuditor
     }
 
     /** Products in no active category and empty categories, from the database. */
+    /** Images whose alternative text is empty (default language). One finding with the products affected; fixed from the audit panel. */
+    private function imageAltFinding(): ?array
+    {
+        try {
+            $db = Db::getInstance();
+            $p = _DB_PREFIX_;
+            $lang = (int) Configuration::get('PS_LANG_DEFAULT');
+            $shop = (int) $this->context->shop->id;
+            $link = $this->context->link;
+            $total = (int) $db->getValue("SELECT COUNT(*) FROM {$p}image i JOIN {$p}product_shop ps ON ps.id_product = i.id_product AND ps.id_shop = $shop AND ps.active = 1
+                LEFT JOIN {$p}image_lang il ON il.id_image = i.id_image AND il.id_lang = $lang WHERE il.legend IS NULL OR il.legend = ''");
+            if ($total === 0) {
+                return null;
+            }
+            $items = [];
+            foreach ($db->executeS("SELECT i.id_product AS id, pl.name, COUNT(*) AS n FROM {$p}image i JOIN {$p}product_shop ps ON ps.id_product = i.id_product AND ps.id_shop = $shop AND ps.active = 1
+                JOIN {$p}product_lang pl ON pl.id_product = i.id_product AND pl.id_lang = $lang AND pl.id_shop = $shop
+                LEFT JOIN {$p}image_lang il ON il.id_image = i.id_image AND il.id_lang = $lang WHERE il.legend IS NULL OR il.legend = '' GROUP BY i.id_product, pl.name ORDER BY n DESC LIMIT 100") ?: [] as $r) {
+                $items[] = ['label' => '#' . $r['id'] . ' ' . $r['name'], 'url' => $link->getProductLink((int) $r['id'], null, null, null, $lang, $shop), 'type' => 'product', 'id' => (int) $r['id'],
+                    'detail' => (int) $r['n'] . ' imagen' . ((int) $r['n'] === 1 ? '' : 'es') . ' sin texto alternativo'];
+            }
+            $f = SeoFinding::make('images_no_alt', 'medium', 'Imágenes de producto sin texto alternativo',
+                'El texto alternativo es lo que Google lee para entender una imagen y mostrarla en Google Imágenes, y lo que escuchan las personas que usan lector de pantalla. ' . $total . ' imágenes no lo tienen.',
+                'Usa el botón «Rellenar los textos alternativos» de este análisis: pone el nombre del producto (y «vista 2», «vista 3»… en las siguientes fotos), sin tocar los que ya tengan texto. Se puede deshacer.',
+                $items, false);
+            $f['count'] = $total;
+            return $f;
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
     private function structureFindings(): array
     {
         $db = Db::getInstance();

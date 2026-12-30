@@ -28,6 +28,7 @@ require_once __DIR__ . '/classes/DigestBuilder.php';
 require_once __DIR__ . '/classes/DashboardView.php';
 require_once __DIR__ . '/classes/Diagnostics.php';
 require_once __DIR__ . '/classes/CategoryText.php';
+require_once __DIR__ . '/classes/AltText.php';
 require_once __DIR__ . '/classes/FixAdvisor.php';
 require_once __DIR__ . '/classes/ActionPlan.php';
 require_once __DIR__ . '/classes/FixEditor.php';
@@ -54,7 +55,7 @@ class Gsc_Sync extends Module
     {
         $this->name = 'gsc_sync';
         $this->tab = 'seo';
-        $this->version = '1.11.0';
+        $this->version = '1.12.0';
         $this->author = 'Dynamic';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.8', 'max' => '9.99.99'];
@@ -147,6 +148,9 @@ class Gsc_Sync extends Module
         } elseif (Tools::isSubmit('fix_save')) {
             $notice = $this->saveFix();
             $tab = Tools::getValue('back') === 'gsc' ? 'gsc' : 'audit';
+        } elseif (Tools::isSubmit('alt_fill')) {
+            $notice = $this->fillAlt();
+            $tab = 'audit';
         } elseif (Tools::isSubmit('text_save')) {
             $notice = $this->saveCategoryText();
             $tab = 'audit';
@@ -259,8 +263,88 @@ class Gsc_Sync extends Module
         return '<div class="alert alert-' . ($ok ? 'success' : 'danger') . '">' . $this->h($msg) . '</div>';
     }
 
+    /** Images of active products with no alternative text in the default language: id_image, id_product, position, name. */
+    private function imagesWithoutAlt(int $limit): array
+    {
+        $p = _DB_PREFIX_;
+        $lang = (int) Configuration::get('PS_LANG_DEFAULT');
+        $shop = (int) $this->context->shop->id;
+        return Db::getInstance()->executeS("SELECT i.id_image, i.id_product, i.position, pl.name FROM {$p}image i
+            JOIN {$p}product_shop ps ON ps.id_product = i.id_product AND ps.id_shop = $shop AND ps.active = 1
+            JOIN {$p}product_lang pl ON pl.id_product = i.id_product AND pl.id_lang = $lang AND pl.id_shop = $shop
+            LEFT JOIN {$p}image_lang il ON il.id_image = i.id_image AND il.id_lang = $lang
+            WHERE il.legend IS NULL OR il.legend = '' ORDER BY i.id_image LIMIT " . (int) $limit) ?: [];
+    }
+
+    /** Fills only the empty alternative texts with the product name; the ids are stored so the batch can be undone. */
+    private function fillAlt(): string
+    {
+        $lang = (int) Configuration::get('PS_LANG_DEFAULT');
+        $ids = [];
+        foreach ($this->imagesWithoutAlt(3000) as $r) {
+            $legend = AltText::legend((string) $r['name'], (int) $r['position']);
+            if ($legend === '') {
+                continue;
+            }
+            Db::getInstance()->execute('INSERT INTO `' . _DB_PREFIX_ . 'image_lang` (id_image, id_lang, legend) VALUES (' . (int) $r['id_image'] . ', ' . $lang . ", '" . pSQL($legend) . "')
+                ON DUPLICATE KEY UPDATE legend = IF(legend IS NULL OR legend = '', VALUES(legend), legend)");
+            $ids[] = (int) $r['id_image'];
+        }
+        if (!$ids) {
+            return '<div class="alert alert-info">No había imágenes sin texto alternativo.</div>';
+        }
+        Db::getInstance()->insert('gsc_sync_fix', ['type' => 'image', 'id_object' => 0, 'id_lang' => $lang, 'field' => 'alt', 'old_value' => '', 'new_value' => pSQL(implode(',', $ids)),
+            'code' => 'images_no_alt', 'undone' => 0, 'date_add' => date('Y-m-d H:i:s')]);
+        return '<div class="alert alert-success">Rellenados ' . count($ids) . ' textos alternativos. Se puede deshacer en «Cambios aplicados». Vuelve a analizar para actualizar la lista.</div>';
+    }
+
+    /** Clears the alternative texts of a batch, only where they still are what the module wrote. */
+    private function undoAlt(array $row): string
+    {
+        $ids = array_filter(array_map('intval', explode(',', (string) $row['new_value'])));
+        $lang = (int) $row['id_lang'];
+        $p = _DB_PREFIX_;
+        $cleared = 0;
+        foreach (array_chunk($ids, 500) as $chunk) {
+            foreach (Db::getInstance()->executeS("SELECT i.id_image, i.position, pl.name, il.legend FROM {$p}image i
+                JOIN {$p}product_lang pl ON pl.id_product = i.id_product AND pl.id_lang = $lang
+                JOIN {$p}image_lang il ON il.id_image = i.id_image AND il.id_lang = $lang WHERE i.id_image IN (" . implode(',', $chunk) . ')') ?: [] as $r) {
+                if ((string) $r['legend'] === AltText::legend((string) $r['name'], (int) $r['position'])) {
+                    Db::getInstance()->execute("UPDATE {$p}image_lang SET legend = '' WHERE id_image = " . (int) $r['id_image'] . ' AND id_lang = ' . $lang);
+                    $cleared++;
+                }
+            }
+        }
+        Db::getInstance()->execute('UPDATE `' . $p . 'gsc_sync_fix` SET undone = 1 WHERE id_fix = ' . (int) $row['id_fix']);
+        return '<div class="alert alert-success">Deshecho: ' . $cleared . ' textos alternativos vaciados (los que cambiaste después a mano se respetan).</div>';
+    }
+
+    private function altPanel(array $findings): string
+    {
+        foreach ($findings as $f) {
+            if ($f['code'] === 'images_no_alt') {
+                $sample = array_slice($this->imagesWithoutAlt(3), 0, 3);
+                $ex = '';
+                foreach ($sample as $r) {
+                    $ex .= '<li><code>' . $this->h(AltText::legend((string) $r['name'], (int) $r['position'])) . '</code></li>';
+                }
+                return '<div class="panel"><h3>Texto alternativo de las imágenes</h3><p>' . (int) $f['count'] . ' imágenes de productos activos no tienen texto alternativo. SEOrganic puede rellenarlas con el nombre del producto '
+                    . '(y «vista 2», «vista 3»… en las siguientes fotos). Nunca pisa un texto que ya exista.</p>'
+                    . ($ex !== '' ? '<p class="text-muted" style="margin-bottom:4px">Ejemplos de lo que pondría:</p><ul>' . $ex . '</ul>' : '')
+                    . '<form method="post" action="' . $this->h($this->context->link->getAdminLink('AdminModules', true, [], ['configure' => $this->name])) . '" style="margin:0"><input type="hidden" name="alt_fill" value="1">'
+                    . '<button class="btn btn-primary" type="submit" onclick="return confirm(\'Se rellenarán hasta 3000 textos alternativos vacíos. ¿Continuar?\')">Rellenar los textos alternativos</button> '
+                    . '<span class="text-muted" style="font-size:12px">Hasta 3000 por pulsación.</span></form></div>';
+            }
+        }
+        return '';
+    }
+
     private function undoFix(): string
     {
+        $row = Db::getInstance()->getRow('SELECT * FROM `' . _DB_PREFIX_ . 'gsc_sync_fix` WHERE id_fix = ' . (int) Tools::getValue('fix_undo'));
+        if ($row && $row['type'] === 'image' && !(int) $row['undone']) {
+            return $this->undoAlt($row);
+        }
         try {
             [$ok, $msg] = $this->fixEditor()->undo((int) Tools::getValue('fix_undo'));
         } catch (Throwable $e) {
@@ -285,6 +369,11 @@ class Gsc_Sync extends Module
                 . '<span class="text-muted" style="font-size:12px">Compara los clics de cada página antes y después del cambio (hace falta que hayan pasado al menos 2 semanas).</span></form>' : '')
             . '<table class="table"><thead><tr><th>Fecha</th><th>Página</th><th>Campo</th><th>Antes</th><th>Ahora</th><th>Resultado en Google</th><th></th></tr></thead><tbody>';
         foreach ($rows as $r) {
+            if ($r['type'] === 'image') {
+                $html .= '<tr><td>' . $this->h((string) $r['date_add']) . '</td><td>Imágenes</td><td>Texto alternativo</td><td>–</td><td>' . count(array_filter(explode(',', (string) $r['new_value']))) . ' imágenes rellenadas</td><td></td><td>'
+                    . ((int) $r['undone'] ? '<span class="text-muted">Deshecho</span>' : '<form method="post" action="' . $this->h($action) . '" style="margin:0"><button class="btn btn-default btn-sm" name="fix_undo" value="' . (int) $r['id_fix'] . '">Deshacer</button></form>') . '</td></tr>';
+                continue;
+            }
             $html .= '<tr><td>' . $this->h((string) $r['date_add']) . '</td><td>' . ($names[$r['type']] ?? '') . ' #' . (int) $r['id_object'] . '</td>'
                 . '<td>' . ($r['field'] === 'meta_title' ? 'Título SEO' : ($r['field'] === 'description' ? 'Texto de la categoría' : 'Meta descripción')) . '</td><td>' . $short(trim(strip_tags((string) $r['old_value']))) . '</td><td>' . $short(trim(strip_tags((string) $r['new_value']))) . '</td><td>'
                 . (isset($impact[$r['id_fix']]) ? '<span class="gsd-chip" style="background:' . $verdictChip[$impact[$r['id_fix']]['v']][1] . ';color:' . $verdictChip[$impact[$r['id_fix']]['v']][2] . '">' . $verdictChip[$impact[$r['id_fix']]['v']][0] . '</span> <span class="text-muted" style="font-size:11px">' . $this->h((string) $impact[$r['id_fix']]['text']) . '</span>' : '<span class="text-muted">–</span>')
@@ -667,7 +756,7 @@ class Gsc_Sync extends Module
             $head = '<p style="margin:14px 0 10px"><b style="color:#dc2626">' . $n['high'] . ' prioridad alta</b> · <b style="color:#d97706">' . $n['medium'] . ' media</b> · '
                 . '<span style="color:#6b7280">' . $n['low'] . ' baja</span> · ' . (int) $report['pages_ok'] . ' páginas de muestra y ' . (int) $report['entities'] . ' fichas revisadas</p>';
         }
-        return '<div class="panel"><h3>Auditoría SEO</h3>'
+        return $this->altPanel($findings) . '<div class="panel"><h3>Auditoría SEO</h3>'
             . '<form method="post" action="' . $this->h($action) . '">'
             . '<div class="checkbox"><label><input type="checkbox" name="sd_auto" value="1"' . (Configuration::get('GSC_SD_AUTO') ? ' checked' : '') . '> '
             . 'Añadir automáticamente los datos estructurados y etiquetas Open Graph que falten '

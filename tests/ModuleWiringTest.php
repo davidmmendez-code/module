@@ -20,6 +20,8 @@ class Db { static $i; static $blobs = []; static $sql = []; static $inserted = [
       : [['id_404' => 1, 'path' => '/12-singer-4423-maquina-de-coser.html', 'hits' => 9, 'referer' => 'https://blog.com/p', 'external_ref' => 1]];
     if (preg_match('/FROM ps_product_lang WHERE id_lang/', $q)) return [['id' => 7, 'name' => 'Singer 14SH654 Overlock', 'meta_title' => '', 'meta_description' => '', 'short' => '<p>Remalladora de 4 hilos con arrastre diferencial.</p>', 'long_text' => '']];
     if (preg_match('/FROM ps_category_lang WHERE id_lang/', $q)) return [['id' => 5, 'name' => 'Máquinas de coser', 'meta_title' => 'Máquinas de coser', 'meta_description' => 'x', 'short' => '', 'long_text' => '']];
+    if (strpos($q, 'il.legend FROM') !== false) return [['id_image' => 11, 'position' => 1, 'name' => 'Singer 14SH654', 'legend' => 'Singer 14SH654'], ['id_image' => 12, 'position' => 2, 'name' => 'Singer 14SH654', 'legend' => 'Cambiado a mano']];
+    if (strpos($q, 'LEFT JOIN ps_image_lang il') !== false) return [['id_image' => 11, 'id_product' => 7, 'position' => 1, 'name' => 'Singer 14SH654'], ['id_image' => 12, 'id_product' => 7, 'position' => 2, 'name' => 'Singer 14SH654']];
     if (strpos($q, 'ps_manufacturer m') !== false) return [['name' => 'Singer', 'n' => 3], ['name' => 'Alfa', 'n' => 2]];
     if (strpos($q, 'ORDER BY c.position') !== false) return [['name' => 'Domésticas']];
     if (strpos($q, 'gsc_sync_fix') !== false && strpos($q, 'ORDER BY id_fix') !== false) return array_reverse(Db::$inserted);
@@ -228,4 +230,20 @@ $m->hookActionObjectProductDeleteBefore([]);
 echo "ok:   a hook without object does nothing\n";
 $expect('404 tab shows the option', $run([]), 'Al borrar un producto, redirigir');
 Configuration::$v['GSC_AUTO_REDIR'] = 0;
+// ---- Alternative text of images ---------------------------------------------------------------------
+$seed['findings'][] = ['code' => 'images_no_alt', 'severity' => 'medium', 'title' => 'Imágenes de producto sin texto alternativo', 'why' => 'x', 'fix' => 'y', 'count' => 2, 'auto' => false,
+    'items' => [['label' => '#7 Singer', 'url' => 'https://shop.invalid/p7', 'type' => 'product', 'id' => 7, 'detail' => '2 imágenes sin texto alternativo']]];
+Db::$blobs[1] = json_encode($seed);
+$page = $run([]);
+$expect('alt panel shows the count and examples of what it would write', $page, 'Texto alternativo de las imágenes', 'Singer 14SH654 - vista 2', 'Rellenar los textos alternativos');
+Db::$sql = []; Db::$inserted = [];
+$expect('filling reports how many', $run(['alt_fill' => 1]), 'Rellenados 2 textos alternativos');
+$ins = array_values(array_filter(Db::$sql, function ($q) { return strpos($q, 'INSERT INTO `ps_image_lang`') !== false; }));
+echo (count($ins) === 2 && strpos($ins[1], 'Singer 14SH654 - vista 2') !== false && strpos($ins[0], "IF(legend IS NULL OR legend = ''") !== false) ? "ok:   only empty legends are written\n" : "FAIL: alt sql " . json_encode($ins) . "\n";
+$fails += (count($ins) === 2 && strpos($ins[1], 'Singer 14SH654 - vista 2') !== false && strpos($ins[0], "IF(legend IS NULL OR legend = ''") !== false) ? 0 : 1;
+$expect('history lists the batch', $run([]), 'imágenes rellenadas');
+Db::$sql = [];
+$expect('undo says how many were cleared and respects manual edits', $run(['fix_undo' => count(Db::$inserted)]), 'Deshecho: 1 textos alternativos');
+$upd = array_values(array_filter(Db::$sql, function ($q) { return strpos($q, 'UPDATE ps_image_lang SET legend') !== false; }));
+echo (count($upd) === 1 && strpos($upd[0], 'id_image = 11') !== false) ? "ok:   only the untouched legend was cleared\n" : "FAIL: undo sql " . json_encode($upd) . "\n"; $fails += (count($upd) === 1 && strpos($upd[0], 'id_image = 11') !== false) ? 0 : 1;
 echo $fails ? "\n$fails FAILED\n" : "\nAll passed\n";
