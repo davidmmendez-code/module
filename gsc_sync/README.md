@@ -55,8 +55,21 @@ Se analizan las 5.000 combinaciones búsqueda-página con más impresiones. Si S
   (Parámetros avanzados → E-mail). Para que sea automático, programa en el hosting una tarea (cron) con la dirección que muestra el panel (lleva un código secreto).
 - Velocidad e indexación se miden con sus botones (son lentas) y la auditoría usa el último resultado, indicando la fecha de la medición.
 
+## Versión 1.5.0 – Panel, arreglos desde el análisis y actualización segura
+- **Panel con pestañas:** Resumen (bloques con puntuación, Search Console, velocidad, 404, indexación y prioridades), Auditoría, Search Console, Velocidad, Errores 404, Informe semanal, Diagnóstico y Ajustes.
+- **Listas agrupadas por página:** varias búsquedas de una misma página aparecen juntas; se ven de 10 en 10 con filtro. Se conservan hasta 200 elementos por problema (antes 15).
+- **Arreglar desde el análisis:** cada página afectada enlaza a su edición en el administrador. Los problemas de título SEO y meta descripción (también los que vienen de Search Console)
+  muestran una propuesta generada con el texto de la propia página y la búsqueda a cubrir, con contador de caracteres y vista previa tipo Google. Se puede editar y guardar en la tienda
+  (idioma por defecto). Cada cambio guarda el valor anterior en «Cambios aplicados desde el análisis», con botón **Deshacer** (no pisa un texto editado después a mano).
+  Las propuestas se hacen con reglas: son un borrador que hay que revisar.
+- **Diagnóstico:** comprueba PHP, extensiones, https, modo mantenimiento, conexión con Google, último envío del sitemap, correo, cron y tablas, y dice qué hacer en cada caso.
+- **Actualizar sin perder nada:** al subir el zip encima del módulo instalado, PrestaShop lo actualiza y ejecuta `upgrade/upgrade-1.5.0.php`. Los scripts solo crean lo que falta
+  (`CREATE TABLE IF NOT EXISTS`) y nunca sobrescriben ajustes, clave de Google, registros, redirecciones 404 ni informes (lo comprueba `tests/UpgradeTest.php`). Si la actualización no se ejecutara,
+  al abrir la configuración el módulo crea las tablas que falten. **No desinstales el módulo para actualizarlo**: al desinstalar se borran los ajustes (las tablas se conservan).
+
 ## Pendiente
-Nada previsto. Ideas: enlaces internos sugeridos a partir de Search Console, varias tiendas (multitienda), informe en PDF.
+Análisis ampliado de datos estructurados (validación por tipo, conflictos con el tema, vista del JSON de cada página), plan de acción con estimación de clics, asistente de conexión con Google,
+historial y estados, seguimiento de posiciones, medición del resultado de los cambios, textos de categoría, enlaces internos y textos alternativos automáticos.
 
 ## Puesta en marcha
 1. En Google Cloud: crear una cuenta de servicio y activar la API «Google Search Console». Descargar su JSON.
@@ -71,4 +84,4 @@ Nada previsto. Ideas: enlaces internos sugeridos a partir de Search Console, var
 - Nombre, dirección y horario de las tiendas físicas se leen de `store_lang` si existe y de `store` en caso contrario.
 
 ## Tests
-`php tests/GscClientTest.php` · `php tests/GscSitemapTest.php` · `php tests/SeoAuditTest.php` · `php tests/GscInsightsTest.php` · `php tests/Monitor404Test.php` · `php tests/PsiTest.php` · `php tests/ReportsTest.php` · `php tests/ModuleWiringTest.php` (sin PrestaShop)
+`php tests/GscClientTest.php` · `php tests/GscSitemapTest.php` · `php tests/SeoAuditTest.php` · `php tests/GscInsightsTest.php` · `php tests/Monitor404Test.php` · `php tests/PsiTest.php` · `php tests/ReportsTest.php` · `php tests/ModuleWiringTest.php` · `php tests/DiagnosticsTest.php` · `php tests/FixAdvisorTest.php` · `php tests/UpgradeTest.php` (sin PrestaShop)
