@@ -45,7 +45,7 @@ class Gsc_Sync extends Module
     {
         $this->name = 'gsc_sync';
         $this->tab = 'seo';
-        $this->version = '1.6.0';
+        $this->version = '1.6.1';
         $this->author = 'Dynamic';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.8', 'max' => '9.99.99'];
@@ -53,7 +53,7 @@ class Gsc_Sync extends Module
 
         parent::__construct();
 
-        $this->displayName = 'Search Dimension';
+        $this->displayName = 'SEOrganic';
         $this->description = 'Keeps Google Search Console informed and audits the shop SEO with recommendations.';
     }
 
@@ -308,7 +308,7 @@ class Gsc_Sync extends Module
             'diag' => ['Diagnóstico', Diagnostics::render($checks), Diagnostics::problems($checks) ?: null],
             'settings' => ['Ajustes', $this->settingsForm($action) . $this->logTable(), null],
         ];
-        return DashboardView::layout('Search Dimension', $this->shopHost(), $report ? 'Último análisis: ' . $report['generated'] : 'Sin análisis todavía',
+        return DashboardView::layout('SEOrganic', $this->shopHost(), $report ? 'Último análisis: ' . $report['generated'] : 'Sin análisis todavía',
             $headerForm, $tabs, $active);
     }
 
@@ -638,7 +638,7 @@ class Gsc_Sync extends Module
         }
         $prev = $this->loadBlob(1);
         $report = $this->performAudit();
-        $d = DigestBuilder::build($report, $prev, (string) Configuration::get('PS_SHOP_NAME'), 'Módulos → Search Dimension en el panel de administración');
+        $d = DigestBuilder::build($report, $prev, (string) Configuration::get('PS_SHOP_NAME'), 'Módulos → SEOrganic en el panel de administración');
         $lang = (int) Configuration::get('PS_LANG_DEFAULT');
         $dir = __DIR__ . '/mails/';
         $iso = (string) Language::getIsoById($lang);
