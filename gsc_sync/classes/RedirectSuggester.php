@@ -47,4 +47,31 @@ class RedirectSuggester
         }
         return $best;
     }
+
+    /**
+     * Last resort for short, loose addresses («/doméstico», «/profesional.»): a single word that starts like exactly ONE category.
+     * Several matches or a short word give nothing (a wrong redirect is worse than none).
+     * @return array|null the category candidate plus 'score' => 0
+     */
+    public static function suggestLoose(string $path, array $candidates): ?array
+    {
+        $a = self::pathTokens($path);
+        if (count($a) !== 1 || strlen($a[0]) < 5) {
+            return null;
+        }
+        $stem = substr($a[0], 0, 5);
+        $hits = [];
+        foreach ($candidates as $c) {
+            if ($c['type'] !== 'category') {
+                continue;
+            }
+            foreach (self::tokens($c['slug']) as $t) {
+                if (strlen($t) >= 5 && substr($t, 0, 5) === $stem) {
+                    $hits[$c['id']] = $c;
+                    break;
+                }
+            }
+        }
+        return count($hits) === 1 ? array_values($hits)[0] + ['score' => 0] : null;
+    }
 }

@@ -28,6 +28,7 @@ require_once __DIR__ . '/classes/DigestBuilder.php';
 require_once __DIR__ . '/classes/DashboardView.php';
 require_once __DIR__ . '/classes/Diagnostics.php';
 require_once __DIR__ . '/classes/CategoryText.php';
+require_once __DIR__ . '/classes/PageAliases.php';
 require_once __DIR__ . '/classes/AltText.php';
 require_once __DIR__ . '/classes/FixAdvisor.php';
 require_once __DIR__ . '/classes/ActionPlan.php';
@@ -55,7 +56,7 @@ class Gsc_Sync extends Module
     {
         $this->name = 'gsc_sync';
         $this->tab = 'seo';
-        $this->version = '1.13.0';
+        $this->version = '1.14.0';
         $this->author = 'Dynamic';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.8', 'max' => '9.99.99'];
@@ -1121,6 +1122,14 @@ class Gsc_Sync extends Module
             foreach ($pending as $r) {
                 $match = RedirectSuggester::suggest($r['path'], $cands);
                 $suggest = $match ? $this->suggestedPath($match) : '';
+                $reason = $match ? 'Sugerido por parecido con ' . ($match['type'] === 'product' ? 'producto' : 'categoría') . ' «' . $match['slug'] . '»' : '';
+                if (!$match && ($alias = PageAliases::find((string) $r['path'])) !== null) {
+                    $suggest = (string) parse_url((string) $this->context->link->getPageLink($alias, true), PHP_URL_PATH);
+                    $reason = 'Dirección habitual de ' . PageAliases::LABELS[$alias] . ': sugerido su destino actual';
+                } elseif (!$match && ($loose = RedirectSuggester::suggestLoose((string) $r['path'], $cands)) !== null) {
+                    $suggest = $this->suggestedPath($loose);
+                    $reason = 'Posible: empieza como la categoría «' . $loose['slug'] . '». Compruébalo con «Ver destino» antes de redirigir';
+                }
                 $refUrl = preg_match('~^https?://~i', (string) $r['referer']) ? (string) $r['referer'] : '';
                 $h .= '<tr><td><a href="' . $this->h($base . $r['path']) . '" target="_blank" rel="noopener" title="Abrir para comprobar qué ve el visitante">' . $this->h($r['path']) . ' ↗</a></td><td>' . (int) $r['hits'] . '</td><td>'
                     . ($r['external_ref'] ? ($refUrl !== '' ? '<a href="' . $this->h($refUrl) . '" target="_blank" rel="noopener" title="Ver la página que enlaza aquí">' : '') . $this->h((string) (parse_url($r['referer'], PHP_URL_HOST) ?: $r['referer'])) . ($refUrl !== '' ? ' ↗</a>' : '') : '<span class="text-muted">–</span>') . '</td><td>'
@@ -1133,7 +1142,7 @@ class Gsc_Sync extends Module
                     . '<button class="btn btn-primary btn-sm" name="r404_action" value="redirect">Redirigir</button> '
                     . '<button class="btn btn-default btn-sm" name="r404_action" value="gone" title="El producto ya no existe y no hay sustituto">Eliminada (410)</button> '
                     . '<button class="btn btn-default btn-sm" name="r404_action" value="ignore">Ignorar</button>'
-                    . ($match ? '<div class="text-muted" style="font-size:11px">Sugerido por parecido con ' . $this->h($match['type'] === 'product' ? 'producto' : 'categoría') . ' «' . $this->h($match['slug']) . '»</div>' : '')
+                    . ($reason !== '' ? '<div class="text-muted" style="font-size:11px">' . $this->h($reason) . '</div>' : '')
                     . '</form></td></tr>';
             }
             $h .= '</tbody></table>';

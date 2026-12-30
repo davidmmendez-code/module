@@ -126,3 +126,7 @@ automático, estrellas de valoración desde un módulo de opiniones y feed para 
 
 - «Ideas para el blog»: preguntas y guías (cómo, qué es, mejores, X vs Y…) con al menos 10 impresiones en las que la tienda sale pero por debajo de la posición 6. Cada idea trae el título propuesto, la búsqueda, las impresiones, la página que Google muestra hoy y las búsquedas relacionadas que el artículo debe responder. Las formulaciones parecidas se agrupan en una sola idea. Máximo 20. Requiere Search Console conectada.
 - Editor de títulos y descripciones: ahora muestra «Qué conviene hacer», una lista de recomendaciones (longitud, nombre al principio, dato concreto, beneficio real, llamada a la acción) marcada con ✔ lo que el borrador ya cumple y ○ lo que debes revisar tú. Si la página no tiene título SEO propio se propone uno (ya no aparece «sin título» en la vista previa). La descripción empieza por el nombre cuando el texto de la ficha no lo menciona.
+
+## 1.14.0: más sugerencias de redirección
+
+El monitor de 404 sugiere el destino en tres niveles: (1) parecido con el nombre de un producto o categoría; (2) direcciones habituales de páginas estándar (`/login`, `/black-friday`, `/carrito`, `/contacto`, `/novedades`, `/mas-vendidos`, `/marcas`…) hacia su página actual; (3) palabra suelta que empieza como una única categoría (`/doméstico`), marcada como «posible». Nunca redirige sola: siempre queda el botón «Ver destino» y «Redirigir».

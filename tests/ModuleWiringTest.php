@@ -17,7 +17,7 @@ class Db { static $i; static $blobs = []; static $sql = []; static $inserted = [
   function getRow($q) { if (strpos($q, 'gsc_sync_fix') !== false && preg_match('/id_fix = (\d+)/', $q, $m)) { return self::$inserted[(int) $m[1] - 1] ?? false; } return false; }
   function executeS($q) {
     if (strpos($q, 'gsc_sync_404') !== false) return strpos($q, 'code > 0') !== false ? [['id_404' => 2, 'path' => '/hecho', 'target' => '/nuevo', 'code' => 301, 'served' => 7]]
-      : [['id_404' => 1, 'path' => '/12-singer-4423-maquina-de-coser.html', 'hits' => 9, 'referer' => 'https://blog.com/p', 'external_ref' => 1]];
+      : [['id_404' => 1, 'path' => '/12-singer-4423-maquina-de-coser.html', 'hits' => 9, 'referer' => 'https://blog.com/p', 'external_ref' => 1], ['id_404' => 3, 'path' => '/black-friday', 'hits' => 10, 'referer' => '', 'external_ref' => 0]];
     if (preg_match('/FROM ps_product_lang WHERE id_lang/', $q)) return [['id' => 7, 'name' => 'Singer 14SH654 Overlock', 'meta_title' => '', 'meta_description' => '', 'short' => '<p>Remalladora de 4 hilos con arrastre diferencial.</p>', 'long_text' => '']];
     if (preg_match('/FROM ps_category_lang WHERE id_lang/', $q)) return [['id' => 5, 'name' => 'Máquinas de coser', 'meta_title' => 'Máquinas de coser', 'meta_description' => 'x', 'short' => '', 'long_text' => '']];
     if (strpos($q, 'il.legend FROM') !== false) return [['id_image' => 11, 'position' => 1, 'name' => 'Singer 14SH654', 'legend' => 'Singer 14SH654'], ['id_image' => 12, 'position' => 2, 'name' => 'Singer 14SH654', 'legend' => 'Cambiado a mano']];
@@ -246,4 +246,5 @@ Db::$sql = [];
 $expect('undo says how many were cleared and respects manual edits', $run(['fix_undo' => count(Db::$inserted)]), 'Deshecho: 1 textos alternativos');
 $upd = array_values(array_filter(Db::$sql, function ($q) { return strpos($q, 'UPDATE ps_image_lang SET legend') !== false; }));
 echo (count($upd) === 1 && strpos($upd[0], 'id_image = 11') !== false) ? "ok:   only the untouched legend was cleared\n" : "FAIL: undo sql " . json_encode($upd) . "\n"; $fails += (count($upd) === 1 && strpos($upd[0], 'id_image = 11') !== false) ? 0 : 1;
+$expect('404 tab recommends the current page for a known old address', $run([]), '/black-friday', 'Dirección habitual de la página de ofertas', 'value="/contacto"');
 echo $fails ? "\n$fails FAILED\n" : "\nAll passed\n";
