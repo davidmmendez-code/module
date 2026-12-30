@@ -31,6 +31,7 @@ require_once __DIR__ . '/classes/FixAdvisor.php';
 require_once __DIR__ . '/classes/ActionPlan.php';
 require_once __DIR__ . '/classes/FixEditor.php';
 require_once __DIR__ . '/classes/SchemaView.php';
+require_once __DIR__ . '/classes/GscSetup.php';
 
 class Gsc_Sync extends Module
 {
@@ -39,7 +40,7 @@ class Gsc_Sync extends Module
         'actionObjectCategoryAddAfter', 'actionObjectCategoryUpdateAfter',
         'actionObjectCmsAddAfter', 'actionObjectCmsUpdateAfter',
     ];
-    const CONFIG = ['GSC_SITE_URL', 'GSC_SITEMAP_URL', 'GSC_SA_JSON', 'GSC_MIN_INTERVAL', 'GSC_LAST_SITEMAP', 'GSC_SD_AUTO', 'GSC_SCAN', 'GSC_PSI_KEY', 'GSC_CRON_TOKEN', 'GSC_REPORT_EMAIL', 'GSC_LAST_CRON', 'GSC_SD_TYPES', 'GSC_ORG'];
+    const CONFIG = ['GSC_SITE_URL', 'GSC_SITEMAP_URL', 'GSC_SA_JSON', 'GSC_MIN_INTERVAL', 'GSC_LAST_SITEMAP', 'GSC_SD_AUTO', 'GSC_SCAN', 'GSC_PSI_KEY', 'GSC_CRON_TOKEN', 'GSC_REPORT_EMAIL', 'GSC_LAST_CRON', 'GSC_SD_TYPES', 'GSC_ORG', 'GSC_CONN_OK'];
 
     public function __construct()
     {
@@ -306,7 +307,7 @@ class Gsc_Sync extends Module
             '404' => ['Errores 404', $this->panel404($action), $pending ?: null],
             'digest' => ['Informe semanal', $this->digestPanel($action), null],
             'diag' => ['Diagnóstico', Diagnostics::render($checks), Diagnostics::problems($checks) ?: null],
-            'settings' => ['Ajustes', $this->settingsForm($action) . $this->logTable(), null],
+            'settings' => ['Ajustes', $this->connectionWizard() . $this->settingsForm($action) . $this->logTable(), $this->connected() ? null : '!'],
         ];
         return DashboardView::layout('SEOrganic', $this->shopHost(), $report ? 'Último análisis: ' . $report['generated'] : 'Sin análisis todavía',
             $headerForm, $tabs, $active);
@@ -383,15 +384,19 @@ class Gsc_Sync extends Module
     private function saveSettings(): string
     {
         $json = trim((string) Tools::getValue('sa_json'));
+        [$site, $siteError] = GscSetup::normalizeProperty((string) Tools::getValue('site_url'));
+        $sitemap = trim((string) Tools::getValue('sitemap_url'));
+        $keyCheck = $json !== '' ? GscSetup::validateKey($json) : null;
+        $error = $keyCheck && !$keyCheck['ok'] ? $keyCheck['error'] : ($siteError !== '' ? $siteError : GscSetup::checkSitemap($sitemap, $site));
+        if ($error !== '') {
+            return '<div class="alert alert-danger">' . $this->h($error) . ' No se ha guardado nada.</div>';
+        }
         if ($json !== '') {
-            $key = json_decode($json, true);
-            if (!is_array($key) || empty($key['client_email']) || empty($key['private_key'])) {
-                return '<div class="alert alert-danger">El JSON de la cuenta de servicio no es válido (falta client_email o private_key). No se ha guardado nada.</div>';
-            }
             Configuration::updateValue('GSC_SA_JSON', GscSecret::encrypt($json, $this->secretKey()));
         }
-        Configuration::updateValue('GSC_SITE_URL', trim((string) Tools::getValue('site_url')));
-        Configuration::updateValue('GSC_SITEMAP_URL', trim((string) Tools::getValue('sitemap_url')));
+        Configuration::updateValue('GSC_CONN_OK', 0); // the connection has to be tested again with the new data
+        Configuration::updateValue('GSC_SITE_URL', $site);
+        Configuration::updateValue('GSC_SITEMAP_URL', $sitemap);
         Configuration::updateValue('GSC_MIN_INTERVAL', max(1, (int) Tools::getValue('min_interval')));
         return '<div class="alert alert-success">Configuración guardada.</div>';
     }
@@ -424,6 +429,7 @@ class Gsc_Sync extends Module
             return '<div class="alert alert-warning">Conectado, pero el permiso es «' . $this->h($sites[$site])
                 . '». Para enviar sitemaps hace falta ser propietario.</div>';
         }
+        Configuration::updateValue('GSC_CONN_OK', time());
         return '<div class="alert alert-success">Conexión correcta: la cuenta es propietaria de ' . $this->h($site) . '.</div>';
     }
 
@@ -986,6 +992,21 @@ class Gsc_Sync extends Module
     {
         $key = $this->serviceKey();
         return (string) ($key['client_email'] ?? '');
+    }
+
+    private function connected(): bool
+    {
+        return (int) Configuration::get('GSC_CONN_OK') > 0 && $this->isConfigured();
+    }
+
+    private function connectionWizard(): string
+    {
+        if ($this->connected()) {
+            return '';
+        }
+        return GscSetup::wizard(['has_key' => (bool) $this->serviceKey(), 'email' => $this->serviceAccountEmail(), 'has_site' => (string) Configuration::get('GSC_SITE_URL') !== '',
+            'has_sitemap' => (string) Configuration::get('GSC_SITEMAP_URL') !== '', 'connected' => false,
+            'suggestions' => GscSetup::suggestProperties((string) $this->context->link->getBaseLink())]);
     }
 
     private function settingsForm(string $action): string

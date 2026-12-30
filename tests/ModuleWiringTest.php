@@ -136,4 +136,15 @@ $org = json_decode(Configuration::get('GSC_ORG'), true);
 echo ($org['sameas'] === ['https://facebook.com/x', 'https://instagram.com/x'] && $org['phone'] === '+34 600 000 000') ? "ok:   org data stored, duplicates removed\n" : "FAIL: org " . json_encode($org) . "\n";
 $fails += ($org['sameas'] === ['https://facebook.com/x', 'https://instagram.com/x']) ? 0 : 1;
 $expect('org form shows the saved values', $run([]), 'https://instagram.com/x', 'a@b.es');
+
+// ---- Connection wizard --------------------------------------------------------------------------
+Configuration::$v['GSC_CONN_OK'] = 0;
+$expect('wizard is shown until the connection has been tested', $run([]), 'CONECTAR CON GOOGLE', 'Cuenta de servicio y clave', 'sc-domain:shop.invalid');
+$expect('save: an OAuth client file is refused with the reason', $run(['save_gsc' => 1, 'sa_json' => '{"installed":{"client_id":"x"}}', 'site_url' => 'sc-domain:shop.invalid', 'sitemap_url' => 'https://shop.invalid/s.xml']), 'ID de cliente de OAuth', 'No se ha guardado nada');
+$expect('save: a sitemap from another domain is refused', $run(['save_gsc' => 1, 'site_url' => 'sc-domain:shop.invalid', 'sitemap_url' => 'https://otra.com/s.xml']), 'mismo sitio');
+$expect('save: a bad property is explained', $run(['save_gsc' => 1, 'site_url' => 'tienda', 'sitemap_url' => '']), 'sc-domain:tutienda.es');
+$expect('save: the URL property gets its trailing slash', $run(['save_gsc' => 1, 'site_url' => 'https://www.shop.invalid', 'sitemap_url' => 'https://www.shop.invalid/s.xml']), 'Configuración guardada');
+echo Configuration::get('GSC_SITE_URL') === 'https://www.shop.invalid/' ? "ok:   property stored normalised\n" : "FAIL: property " . Configuration::get('GSC_SITE_URL') . "\n";
+$fails += Configuration::get('GSC_SITE_URL') === 'https://www.shop.invalid/' ? 0 : 1;
+Configuration::$v['GSC_CONN_OK'] = time();
 echo $fails ? "\n$fails FAILED\n" : "\nAll passed\n";
