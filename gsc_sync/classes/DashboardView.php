@@ -44,7 +44,7 @@ class DashboardView
 .gsd-filter{max-width:320px;margin:12px 0 6px}
 .gsd-rows{margin-top:8px;border-top:1px solid #f3f4f6}.gsd-row{padding:8px 0;border-bottom:1px solid #f3f4f6}.gsd-row.hid{display:none}
 .gsd-rt a{color:var(--ink);font-weight:600;text-decoration:none}.gsd-rt a:hover{color:var(--p);text-decoration:underline}
-.gsd-rl{font-size:12px;color:var(--mut);padding-left:12px}.gsd-f .gsd-link{display:inline-block;margin-top:10px}.gsd-where{margin-top:10px;padding:9px 12px;background:#eef2ff;border-radius:8px;font-size:13px;line-height:2}
+.gsd-rl{font-size:12px;color:var(--mut);padding-left:12px}.gsd-f .gsd-link{display:inline-block;margin-top:10px}.gsd-state{margin-top:10px}.gsd-hist td,.gsd-hist th{padding:5px 12px;font-size:13px}.gsd-where{margin-top:10px;padding:9px 12px;background:#eef2ff;border-radius:8px;font-size:13px;line-height:2}
 .gsd-ra{padding:2px 0 0 12px}.gsd-act{font-size:12px;font-weight:600;color:var(--p);cursor:pointer;text-decoration:none;margin-right:12px}
 .gsd-edit{padding:4px 0 0 12px}.gsd-edit form{background:#f9fafb;border:1px solid var(--line);border-radius:8px;padding:12px;margin-top:6px}
 .gsd-edit label{display:block;font-weight:600;margin:10px 0 4px}.gsd-edit label .gsd-k{font-weight:400}.gsd-why{margin:0!important;color:#374151;font-size:13px}

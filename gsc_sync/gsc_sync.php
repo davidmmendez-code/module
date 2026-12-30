@@ -34,6 +34,8 @@ require_once __DIR__ . '/classes/SchemaView.php';
 require_once __DIR__ . '/classes/GscSetup.php';
 require_once __DIR__ . '/classes/SchemaAdvisor.php';
 require_once __DIR__ . '/classes/SchemaCleaner.php';
+require_once __DIR__ . '/classes/FindingState.php';
+require_once __DIR__ . '/classes/AuditHistory.php';
 
 class Gsc_Sync extends Module
 {
@@ -42,13 +44,13 @@ class Gsc_Sync extends Module
         'actionObjectCategoryAddAfter', 'actionObjectCategoryUpdateAfter',
         'actionObjectCmsAddAfter', 'actionObjectCmsUpdateAfter',
     ];
-    const CONFIG = ['GSC_SITE_URL', 'GSC_SITEMAP_URL', 'GSC_SA_JSON', 'GSC_MIN_INTERVAL', 'GSC_LAST_SITEMAP', 'GSC_SD_AUTO', 'GSC_SCAN', 'GSC_PSI_KEY', 'GSC_CRON_TOKEN', 'GSC_REPORT_EMAIL', 'GSC_LAST_CRON', 'GSC_SD_TYPES', 'GSC_ORG', 'GSC_CONN_OK', 'GSC_SD_REPLACE'];
+    const CONFIG = ['GSC_SITE_URL', 'GSC_SITEMAP_URL', 'GSC_SA_JSON', 'GSC_MIN_INTERVAL', 'GSC_LAST_SITEMAP', 'GSC_SD_AUTO', 'GSC_SCAN', 'GSC_PSI_KEY', 'GSC_CRON_TOKEN', 'GSC_REPORT_EMAIL', 'GSC_LAST_CRON', 'GSC_SD_TYPES', 'GSC_ORG', 'GSC_CONN_OK', 'GSC_SD_REPLACE', 'GSC_STATES', 'GSC_HISTORY'];
 
     public function __construct()
     {
         $this->name = 'gsc_sync';
         $this->tab = 'seo';
-        $this->version = '1.7.2';
+        $this->version = '1.8.0';
         $this->author = 'Dynamic';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.8', 'max' => '9.99.99'];
@@ -137,6 +139,9 @@ class Gsc_Sync extends Module
         } elseif (Tools::isSubmit('fix_save')) {
             $notice = $this->saveFix();
             $tab = Tools::getValue('back') === 'gsc' ? 'gsc' : 'audit';
+        } elseif (Tools::isSubmit('finding_state')) {
+            $this->saveFindingState((string) Tools::getValue('finding_code'), (string) Tools::getValue('finding_state'));
+            $tab = 'audit';
         } elseif (Tools::isSubmit('fix_undo')) {
             $notice = $this->undoFix();
             $tab = 'audit';
@@ -304,8 +309,8 @@ class Gsc_Sync extends Module
         $headerForm = '<form method="post" action="' . $this->h($action) . '" style="margin:0"><input type="hidden" name="sd_auto" value="' . (Configuration::get('GSC_SD_AUTO') ? 1 : 0) . '">'
             . '<button class="btn btn-primary" name="run_audit" value="1">Analizar ahora</button></form>';
         $tabs = [
-            'summary' => ['Resumen', DashboardView::overview($report, $psi, $net), null],
-            'audit' => ['Auditoría', $this->auditPanel($action, $report, $auditFindings) . $this->historyPanel($action), $report ? count($auditFindings) : null],
+            'summary' => ['Resumen', DashboardView::overview($this->withoutClosed($report), $psi, $net), null],
+            'audit' => ['Auditoría', $this->auditPanel($action, $report, $auditFindings) . $this->historyPanel($action), $report ? count(FindingState::split($auditFindings, $this->states(), (int) strtotime((string) $report['generated']))['open']) : null],
             'gsc' => ['Search Console', $this->gscTab($action, $report), null],
             'schema' => ['Datos estructurados', $this->schemaTab($action, $report), count($this->pick($report, ['sd_'], true)) ?: null],
             'speed' => ['Velocidad', $this->speedPanel($action) . SeoReportView::findings($this->pick($report, ['psi_'], true)), null],
@@ -460,7 +465,57 @@ class Gsc_Sync extends Module
         $insights = $this->isConfigured() ? new GscInsights($this->client(), (string) Configuration::get('GSC_SITE_URL')) : null;
         $report = (new SeoAuditor($this->context, null, $insights))->run();
         $this->saveBlob(1, $report);
+        try {
+            $this->recordProgress($report);
+        } catch (Throwable $e) {
+            error_log('SEOrganic history: ' . $e->getMessage()); // the audit itself is already saved
+        }
         return $report;
+    }
+
+    /** The report without the problems the user marked as arreglados or ignored: the summary and «Qué hacer primero» only show what is left. */
+    private function withoutClosed(?array $report): ?array
+    {
+        if ($report && !empty($report['findings'])) {
+            $report['findings'] = FindingState::split($report['findings'], $this->states(), (int) strtotime((string) $report['generated']))['open'];
+        }
+        return $report;
+    }
+
+    private function states(): array
+    {
+        return FindingState::parse((string) Configuration::get('GSC_STATES'));
+    }
+
+    private function saveFindingState(string $code, string $status): void
+    {
+        Configuration::updateValue('GSC_STATES', json_encode(FindingState::set($this->states(), $code, $status, time())));
+    }
+
+    /** After every audit: clears the «resolved» marks that really got solved and stores the score for the history. */
+    private function recordProgress(array $report): void
+    {
+        $time = (int) strtotime((string) $report['generated']);
+        [$states, $solved] = FindingState::reconcile($this->states(), $report['findings'], $time);
+        Configuration::updateValue('GSC_STATES', json_encode($states));
+        $hist = AuditHistory::append(AuditHistory::parse((string) Configuration::get('GSC_HISTORY')), AuditHistory::entry($report, $solved));
+        Configuration::updateValue('GSC_HISTORY', json_encode($hist));
+    }
+
+    /** Evolution of the score and clicks over the last audits. */
+    private function progressPanel(): string
+    {
+        $hist = AuditHistory::parse((string) Configuration::get('GSC_HISTORY'));
+        if (!$hist) {
+            return '';
+        }
+        $rows = '';
+        foreach (array_reverse(array_slice($hist, -8)) as $e) {
+            $rows .= '<tr><td>' . date('d/m/Y H:i', $e['t']) . '</td><td><b>' . (int) $e['score'] . '</b></td><td style="color:#dc2626">' . (int) $e['high'] . '</td><td style="color:#d97706">' . (int) $e['medium'] . '</td><td>' . (int) $e['low'] . '</td>'
+                . '<td>' . ($e['clicks'] === null ? '–' : (int) $e['clicks']) . '</td><td>' . (empty($e['solved']) ? '–' : (int) $e['solved']) . '</td></tr>';
+        }
+        return '<div class="panel"><h3>Evolución</h3><p>' . $this->h(AuditHistory::summary($hist)) . '</p><table class="table gsd-hist"><thead><tr><th>Análisis</th><th>Puntuación</th><th>Alta</th><th>Media</th><th>Baja</th><th>Clics 28 días</th><th>Resueltos</th></tr></thead><tbody>'
+            . $rows . '</tbody></table></div>';
     }
 
     private function saveBlob(int $id, array $data): void
@@ -486,6 +541,8 @@ class Gsc_Sync extends Module
         $head = '';
         if ($report) {
             $n = ['high' => 0, 'medium' => 0, 'low' => 0];
+            $view = FindingState::split($findings, $this->states(), (int) strtotime((string) $report['generated']));
+            $findings = $view['open'];
             foreach ($findings as $f) {
                 $n[$f['severity']]++;
             }
@@ -500,8 +557,21 @@ class Gsc_Sync extends Module
             . '<button class="btn btn-primary" type="submit" name="run_audit" value="1">Analizar ahora</button> '
             . '<span class="text-muted">Revisa el catálogo y abre unas pocas páginas de la tienda. Vuelve a analizar si cambias de tema.</span>'
             . '</form></div>'
-            . ($report ? $head . ($findings ? SeoReportView::findings($findings, $action, 'audit') : '<div class="alert alert-success">No se han encontrado problemas.</div>')
+            . ($report ? $head . ($findings ? SeoReportView::findings($findings, $action, 'audit', 'open') : '<div class="alert alert-success">No quedan problemas pendientes.</div>')
+                . $this->stateLists($view, $action) . $this->progressPanel()
                 : '<p class="text-muted">Todavía no hay ningún análisis. Pulsa «Analizar ahora».</p>');
+    }
+
+    private function stateLists(array $view, string $action): string
+    {
+        $out = '';
+        foreach (['resolved' => 'Marcados como arreglados (se vuelven a comprobar en el próximo análisis)', 'ignored' => 'Ignorados'] as $k => $title) {
+            if ($view[$k]) {
+                $out .= '<details style="margin:14px 0"><summary style="cursor:pointer"><b>' . $title . '</b> · ' . count($view[$k]) . '</summary>'
+                    . SeoReportView::findings($view[$k], $action, 'audit', $k) . '</details>';
+            }
+        }
+        return $out;
     }
 
     // ---- Speed (PageSpeed Insights) ----------------------------------------

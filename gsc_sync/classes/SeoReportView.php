@@ -150,17 +150,26 @@ class SeoReportView
         return [$editable ? 'En cada fila: usa «Editar» para cambiar el texto aquí mismo, o el enlace ↗ para abrir la página.' : 'Abre cada página con el enlace ↗ y aplica la solución de arriba.', '', ''];
     }
 
-    public static function findings(array $f, string $action = '', string $back = 'audit'): string
+    public static function findings(array $f, string $action = '', string $back = 'audit', string $mode = ''): string
     {
         $html = '';
         foreach ($f as $x) {
             $sev = in_array($x['severity'], ['high', 'medium', 'low'], true) ? $x['severity'] : 'low';
             $html .= '<details class="gsd-f ' . $sev . '"><summary><span class="gsd-chip ' . $sev . '">' . self::LABEL[$sev] . '</span> <b>' . self::h($x['title']) . '</b> '
+                . (!empty($x['reopened']) ? '<span class="gsd-chip" style="background:#fef3c7;color:#b45309">Reabierto: sigue apareciendo</span> ' : '')
                 . '<span class="gsd-k">' . (int) $x['count'] . ' afectad' . ($x['count'] == 1 ? 'a' : 'as') . '</span>'
                 . ($x['auto'] ? ' <span class="label label-success">se corrige solo</span>' : '') . '</summary>'
                 . '<p><b>Por qué importa:</b> ' . self::h($x['why']) . '</p>'
                 . '<p><b>Cómo arreglarlo:</b> ' . self::h($x['fix']) . '</p>';
             $groups = self::groupItems($x['items']);
+            if ($mode !== '' && $action !== '' && !empty($x['code'])) {
+                $html .= '<form method="post" action="' . self::h($action) . '" class="gsd-state"><input type="hidden" name="finding_code" value="' . self::h((string) $x['code']) . '">'
+                    . ($mode === 'open'
+                        ? '<button class="btn btn-default btn-sm" name="finding_state" value="resolved" title="Se oculta hasta el próximo análisis; si sigue ahí, volverá a salir">✔ Ya lo he arreglado</button> '
+                          . '<button class="btn btn-default btn-sm" name="finding_state" value="ignored" title="No me interesa: se oculta hasta que lo reabras">Ignorar este problema</button>'
+                        : '<button class="btn btn-default btn-sm" name="finding_state" value="open">Reabrir</button>')
+                    . '</form>';
+            }
             [$place, $tab, $btn] = self::where((string) ($x['code'] ?? ''), (bool) array_filter($groups, function ($g) { return !empty($g['fix']); }));
             $html .= '<div class="gsd-where"><b>Dónde:</b> ' . self::h($place) . ($tab !== '' ? ' <a class="gsd-go" data-goto="' . self::h($tab) . '">' . self::h($btn) . ' →</a>' : '') . '</div>';
             if ($groups) {

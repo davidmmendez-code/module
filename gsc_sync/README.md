@@ -93,3 +93,9 @@ automático, estrellas de valoración desde un módulo de opiniones y feed para 
 
 ## Tests
 `php tests/GscClientTest.php` · `php tests/GscSitemapTest.php` · `php tests/SeoAuditTest.php` · `php tests/GscInsightsTest.php` · `php tests/Monitor404Test.php` · `php tests/PsiTest.php` · `php tests/ReportsTest.php` · `php tests/ModuleWiringTest.php` · `php tests/DiagnosticsTest.php` · `php tests/FixAdvisorTest.php` · `php tests/UpgradeTest.php` · `php tests/SchemaTest.php` · `php tests/ActionPlanTest.php` (sin PrestaShop)
+
+## 1.8.0: estados por problema e historial
+
+- Cada problema de la auditoría se puede marcar «Ya lo he arreglado» (se oculta hasta el próximo análisis; si sigue ahí vuelve como «Reabierto») o «Ignorar» (se oculta hasta que lo reabras). Los ocultos están en listas plegables con botón «Reabrir». El resumen y «Qué hacer primero» no cuentan los ocultos.
+- Cada análisis guarda puntuación, problemas por prioridad, clics de 28 días y problemas resueltos (últimos 26). El panel «Evolución» lo resume en una frase.
+- Datos en los ajustes `GSC_STATES` y `GSC_HISTORY` (se crean vacíos; no hay tablas nuevas).
