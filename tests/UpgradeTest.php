@@ -14,7 +14,7 @@ Configuration::$v = ['GSC_SA_JSON' => 'enc1:AAAA', 'GSC_SITE_URL' => 'sc-domain:
     'GSC_SD_AUTO' => 0, 'GSC_PSI_KEY' => 'enc1:BBBB', 'GSC_CRON_TOKEN' => 'mi-token-actual', 'GSC_REPORT_EMAIL' => 'yo@tienda.es', 'GSC_SCAN' => '{"home":1}'];
 $before = Configuration::$v;
 $module = new Gsc_Sync;
-foreach (['1.1.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0', '1.6.1', '1.7.0', '1.7.1', '1.7.2', '1.8.0', '1.9.0', '1.10.0'] as $v) {
+foreach (['1.1.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0', '1.6.1', '1.7.0', '1.7.1', '1.7.2', '1.8.0', '1.9.0', '1.10.0', '1.11.0'] as $v) {
     require_once __DIR__ . '/../gsc_sync/upgrade/upgrade-' . $v . '.php';
     $t("upgrade $v runs", call_user_func('upgrade_module_' . str_replace('.', '_', $v), $module) === true);
 }
@@ -30,6 +30,7 @@ $t('SQL never drops, truncates, deletes or alters', !preg_match('/\b(DROP|TRUNCA
 $t('every statement is CREATE TABLE IF NOT EXISTS', count(array_filter(Db::$sql, function ($q) { return stripos($q, 'CREATE TABLE IF NOT EXISTS') === false; })) === 0);
 $t('new fix-history table is created', strpos($sql, 'gsc_sync_fix') !== false);
 $t('existing tables are only (re)declared, so rows stay', strpos($sql, 'gsc_sync_404') !== false && strpos($sql, 'gsc_sync_log') !== false);
+$t('1.11.0 registers the hook that redirects deleted products', in_array('actionObjectProductDeleteBefore', $module->hooks, true));
 $t('hooks registered again without error', in_array('displayHeader', $module->hooks, true) && in_array('actionObjectProductAddAfter', $module->hooks, true));
 
 // The install script itself is also non destructive (used by the self-repair when a table is missing)

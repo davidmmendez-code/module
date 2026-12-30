@@ -51,6 +51,15 @@ class Monitor404
         return Db::getInstance()->executeS('SELECT * FROM `' . self::t() . '` WHERE code > 0 ORDER BY served DESC, id_404 DESC') ?: [];
     }
 
+    /** Creates (or replaces) the redirect of a path that is known to disappear, without waiting for the first visit. */
+    public static function upsertRedirect(string $path, string $target, int $code): void
+    {
+        $now = date('Y-m-d H:i:s');
+        Db::getInstance()->execute('INSERT INTO `' . self::t() . '` (path_hash, path, hits, target, code, first_seen, last_seen) VALUES ('
+            . "'" . pSQL(md5($path)) . "', '" . pSQL($path) . "', 0, '" . pSQL($target) . "', " . (int) $code . ", '$now', '$now')
+            ON DUPLICATE KEY UPDATE target = '" . pSQL($target) . "', code = " . (int) $code . ', ignored = 0');
+    }
+
     public static function save(int $id, string $target, int $code): void
     {
         Db::getInstance()->execute('UPDATE `' . self::t() . "` SET target = '" . pSQL($code === 410 ? '' : $target) . "', code = " . (int) $code

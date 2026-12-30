@@ -13,12 +13,15 @@ class Configuration { static $v = ['PS_LANG_DEFAULT' => 1, 'PS_HOME_CATEGORY' =>
 class Db { static $i; static $blobs = []; static $sql = []; static $inserted = []; static function getInstance() { return self::$i ?: self::$i = new Db; }
   function execute($q) { self::$sql[] = $q; if (preg_match("/REPLACE INTO `ps_gsc_sync_report` \(id_report, data\) VALUES \((\d+), '(.*)'\)$/s", $q, $m)) self::$blobs[(int) $m[1]] = stripslashes($m[2]); return true; }
   function insert($t, $d) { if ($t === 'gsc_sync_fix') { $d['id_fix'] = count(self::$inserted) + 1; self::$inserted[] = $d; } return true; }
-  function getValue($q) { if (preg_match('/FROM `ps_gsc_sync_report` WHERE id_report = (\d+)/', $q, $m)) return self::$blobs[(int) $m[1]] ?? false; return 0; }
+  function getValue($q) { if (preg_match('/FROM `ps_gsc_sync_report` WHERE id_report = (\d+)/', $q, $m)) return self::$blobs[(int) $m[1]] ?? false; if (strpos($q, 'COUNT(DISTINCT cp.id_product)') !== false) return 12; return 0; }
   function getRow($q) { if (strpos($q, 'gsc_sync_fix') !== false && preg_match('/id_fix = (\d+)/', $q, $m)) { return self::$inserted[(int) $m[1] - 1] ?? false; } return false; }
   function executeS($q) {
     if (strpos($q, 'gsc_sync_404') !== false) return strpos($q, 'code > 0') !== false ? [['id_404' => 2, 'path' => '/hecho', 'target' => '/nuevo', 'code' => 301, 'served' => 7]]
       : [['id_404' => 1, 'path' => '/12-singer-4423-maquina-de-coser.html', 'hits' => 9, 'referer' => 'https://blog.com/p', 'external_ref' => 1]];
     if (preg_match('/FROM ps_product_lang WHERE id_lang/', $q)) return [['id' => 7, 'name' => 'Singer 14SH654 Overlock', 'meta_title' => '', 'meta_description' => '', 'short' => '<p>Remalladora de 4 hilos con arrastre diferencial.</p>', 'long_text' => '']];
+    if (preg_match('/FROM ps_category_lang WHERE id_lang/', $q)) return [['id' => 5, 'name' => 'Máquinas de coser', 'meta_title' => 'Máquinas de coser', 'meta_description' => 'x', 'short' => '', 'long_text' => '']];
+    if (strpos($q, 'ps_manufacturer m') !== false) return [['name' => 'Singer', 'n' => 3], ['name' => 'Alfa', 'n' => 2]];
+    if (strpos($q, 'ORDER BY c.position') !== false) return [['name' => 'Domésticas']];
     if (strpos($q, 'gsc_sync_fix') !== false && strpos($q, 'ORDER BY id_fix') !== false) return array_reverse(Db::$inserted);
     if (strpos($q, 'product_lang pl') !== false && strpos($q, 'link_rewrite') !== false) return [['id' => 7, 'slug' => 'singer-4423-maquina-de-coser']];
     if (strpos($q, 'category_lang cl') !== false && strpos($q, 'link_rewrite') !== false) return [];
@@ -36,6 +39,8 @@ class Context { static $c; public $link, $shop, $language, $currency, $controlle
 class Product { static $store = [7 => ['meta_title' => [1 => ''], 'meta_description' => [1 => '']]]; static $updates = 0; public $id, $meta_title, $meta_description;
   function __construct($id) { if (isset(self::$store[$id])) { $this->id = $id; $this->meta_title = self::$store[$id]['meta_title']; $this->meta_description = self::$store[$id]['meta_description']; } }
   function update() { self::$store[$this->id] = ['meta_title' => $this->meta_title, 'meta_description' => $this->meta_description]; self::$updates++; return true; } }
+class Category { static $store = [5 => ['description' => [1 => '']]]; public $id, $description; function __construct($id) { if (isset(self::$store[$id])) { $this->id = $id; $this->description = self::$store[$id]['description']; } }
+  function update() { self::$store[$this->id]['description'] = $this->description; return true; } }
 class Module { public $name, $tab, $version, $author, $need_instance, $ps_versions_compliancy, $bootstrap, $displayName, $description, $context;
   function __construct() { $this->context = Context::getContext(); } function install() { return true; } function uninstall() { return true; } function registerHook($h) { return true; } }
 
@@ -187,4 +192,40 @@ $expect('Search Console tab shows positions with the climb', $run([]), 'Posicion
 $saved = Configuration::$v; Configuration::$v['GSC_SITE_URL'] = '';
 $expect('measuring without a connection is explained', $run(['impact_run' => 1]), 'Conecta Search Console');
 Configuration::$v = $saved;
+// ---- Category text draft ---------------------------------------------------------------------------
+$seed['findings'][] = ['code' => 'category_thin_content', 'severity' => 'medium', 'title' => 'Categorías sin texto descriptivo', 'why' => 'x', 'fix' => 'y', 'count' => 1, 'auto' => false,
+    'items' => [['label' => '#5 Máquinas de coser', 'url' => 'https://shop.invalid/c5', 'type' => 'category', 'id' => 5]]];
+$seed['generated'] = date('Y-m-d H:i', time() - 600);
+Db::$blobs[1] = json_encode($seed);
+Db::$inserted = [];
+$page = $run([]);
+$expect('thin category offers a draft built from real data', $page, 'Ver borrador del texto y editar', '12 productos', 'Singer y Alfa', 'Domésticas', '[COMPLETAR');
+$expect('saving with marks left is refused', $run(['text_save' => 1, 'text_id' => 5, 'text_html' => '<p>[COMPLETAR: algo]</p>']), 'Quedan marcas');
+$expect('a very short text is refused', $run(['text_save' => 1, 'text_id' => 5, 'text_html' => '<p>Hola</p>']), 'demasiado corto');
+echo Category::$store[5]['description'][1] === '' ? "ok:   nothing was saved by the refusals\n" : "FAIL: saved\n"; $fails += Category::$store[5]['description'][1] === '' ? 0 : 1;
+$long = '<p onclick="x">' . implode(' ', array_fill(0, 80, 'palabra')) . '</p>';
+$expect('a complete text is saved', $run(['text_save' => 1, 'text_id' => 5, 'text_html' => $long]), 'Texto de la categoría guardado');
+echo (strpos(Category::$store[5]['description'][1], 'onclick') === false && strpos(Category::$store[5]['description'][1], 'palabra') !== false) ? "ok:   saved clean (attributes removed)\n" : "FAIL: saved dirty\n"; $fails += (strpos(Category::$store[5]['description'][1], 'onclick') === false && strpos(Category::$store[5]['description'][1], 'palabra') !== false) ? 0 : 1;
+$expect('history lists it as category text', $run([]), 'Texto de la categoría');
+$out = $run(['fix_undo' => count(Db::$inserted)]);
+$expect('undo restores the empty text', $out, 'Texto anterior restaurado');
+echo Category::$store[5]['description'][1] === '' ? "ok:   category text restored\n" : "FAIL: not restored\n"; $fails += Category::$store[5]['description'][1] === '' ? 0 : 1;
+// ---- Deleted products are redirected to their category ------------------------------------------------
+class Prod2 { public $id = 99; public $id_category_default = 5; }
+Db::$sql = [];
+Configuration::$v['GSC_AUTO_REDIR'] = 0;
+$m->hookActionObjectProductDeleteBefore(['object' => new Prod2]);
+echo !array_filter(Db::$sql, function ($q) { return strpos($q, 'INSERT INTO `ps_gsc_sync_404`') !== false; }) ? "ok:   option off: nothing is created\n" : "FAIL: created with the option off\n"; $fails += !array_filter(Db::$sql, function ($q) { return strpos($q, 'INSERT INTO `ps_gsc_sync_404`') !== false; }) ? 0 : 1;
+$run(['r404_auto_save' => 1, 'r404_auto' => 1]);
+$m->hookActionObjectProductDeleteBefore(['object' => new Prod2]);
+$ins = array_values(array_filter(Db::$sql, function ($q) { return strpos($q, 'INSERT INTO `ps_gsc_sync_404`') !== false; }));
+echo ($ins && strpos($ins[0], "'/p7'") !== false && strpos($ins[0], "'/c5'") !== false && strpos($ins[0], '301') !== false) ? "ok:   deleted product -> 301 to its category\n" : "FAIL: redirect not created " . json_encode($ins) . "\n";
+$fails += ($ins && strpos($ins[0], "'/p7'") !== false && strpos($ins[0], "'/c5'") !== false && strpos($ins[0], '301') !== false) ? 0 : 1;
+$home = new Prod2; $home->id_category_default = 2; Db::$sql = [];
+$m->hookActionObjectProductDeleteBefore(['object' => $home]);
+echo !Db::$sql ? "ok:   home category is not a useful target: no redirect\n" : "FAIL: redirected to home\n"; $fails += !Db::$sql ? 0 : 1;
+$m->hookActionObjectProductDeleteBefore([]);
+echo "ok:   a hook without object does nothing\n";
+$expect('404 tab shows the option', $run([]), 'Al borrar un producto, redirigir');
+Configuration::$v['GSC_AUTO_REDIR'] = 0;
 echo $fails ? "\n$fails FAILED\n" : "\nAll passed\n";

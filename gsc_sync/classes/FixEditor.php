@@ -7,7 +7,7 @@
 class FixEditor
 {
     const TYPES = ['product', 'category', 'cms'];
-    const FIELDS = ['meta_title' => FixAdvisor::TITLE_FIELD_MAX, 'meta_description' => FixAdvisor::DESC_FIELD_MAX];
+    const FIELDS = ['meta_title' => FixAdvisor::TITLE_FIELD_MAX, 'meta_description' => FixAdvisor::DESC_FIELD_MAX, 'description' => CategoryText::MAX_LEN];
 
     private $context;
 
@@ -110,6 +110,15 @@ class FixEditor
                 }
             }
         }
+        foreach ($findings as $f) {
+            if ($f['code'] === 'category_thin_content') {
+                foreach ($f['items'] as $it) {
+                    if (($it['type'] ?? '') === 'category' && !empty($it['id'])) {
+                        $need['category'][] = (int) $it['id'];
+                    }
+                }
+            }
+        }
         $rows = $this->currentRows($need);
         $saved = $this->savedSince($generated);
         $shop = (string) Configuration::get('PS_SHOP_NAME');
@@ -120,6 +129,13 @@ class FixEditor
                     continue;
                 }
                 $k = $it['type'] . ':' . $it['id'];
+                if ($f['code'] === 'category_thin_content' && $it['type'] === 'category' && isset($rows['category'][(int) $it['id']])) {
+                    $row = $rows['category'][(int) $it['id']];
+                    $it['edit_url'] = $this->adminUrl('category', (int) $it['id']);
+                    $it['text'] = ['id' => (int) $it['id'], 'current' => $row['long'], 'saved' => isset($saved[$k]),
+                        'draft' => CategoryText::draft(['name' => $row['name'], 'shop' => $shop] + $this->categoryFacts((int) $it['id']))];
+                    continue;
+                }
                 if (!isset($urls[$k])) {
                     $urls[$k] = $this->adminUrl($it['type'], (int) $it['id']);
                 }
@@ -137,6 +153,62 @@ class FixEditor
         }
         unset($f);
         return $findings;
+    }
+
+    /** Real facts about a category for its text draft: active products, most frequent brands, subcategories. */
+    public function categoryFacts(int $id): array
+    {
+        $db = Db::getInstance();
+        $p = _DB_PREFIX_;
+        $lang = $this->lang();
+        $shop = $this->shop();
+        $count = (int) $db->getValue("SELECT COUNT(DISTINCT cp.id_product) FROM {$p}category_product cp JOIN {$p}product_shop ps ON ps.id_product = cp.id_product AND ps.id_shop = $shop AND ps.active = 1 WHERE cp.id_category = " . (int) $id);
+        $brands = [];
+        foreach ($db->executeS("SELECT m.name, COUNT(*) AS n FROM {$p}category_product cp JOIN {$p}product_shop ps ON ps.id_product = cp.id_product AND ps.id_shop = $shop AND ps.active = 1
+            JOIN {$p}product p ON p.id_product = cp.id_product JOIN {$p}manufacturer m ON m.id_manufacturer = p.id_manufacturer
+            WHERE cp.id_category = " . (int) $id . ' GROUP BY m.id_manufacturer ORDER BY n DESC LIMIT 5') ?: [] as $r) {
+            $brands[] = (string) $r['name'];
+        }
+        $subs = [];
+        foreach ($db->executeS("SELECT cl.name FROM {$p}category c JOIN {$p}category_lang cl ON cl.id_category = c.id_category AND cl.id_lang = $lang AND cl.id_shop = $shop
+            WHERE c.id_parent = " . (int) $id . ' AND c.active = 1 ORDER BY c.position LIMIT 6') ?: [] as $r) {
+            $subs[] = (string) $r['name'];
+        }
+        return ['count' => $count, 'brands' => $brands, 'subcategories' => $subs];
+    }
+
+    /** Saves the descriptive text of a category (HTML); the previous one is kept for undoing. @return array [bool ok, string message] */
+    public function saveText(int $id, string $html): array
+    {
+        $html = CategoryText::sanitize($html);
+        if (CategoryText::hasPlaceholders($html)) {
+            return [false, 'Quedan marcas «[COMPLETAR …]» en el texto: sustitúyelas por tu texto antes de guardar (nada se ha guardado).'];
+        }
+        if (CategoryText::words($html) < 60) {
+            return [false, 'El texto es demasiado corto (menos de 60 palabras). Una categoría necesita entre 100 y 300 para que Google la entienda.'];
+        }
+        $o = $this->load('category', $id);
+        if (!$o) {
+            return [false, 'La categoría #' . $id . ' ya no existe.'];
+        }
+        $lang = $this->lang();
+        $old = (string) (is_array($o->description) ? ($o->description[$lang] ?? '') : $o->description);
+        if ($old === $html) {
+            return [true, 'No había nada que cambiar: el texto es igual al actual.'];
+        }
+        $arr = is_array($o->description) ? $o->description : [];
+        $arr[$lang] = $html;
+        $o->description = $arr;
+        try {
+            if (!$o->update()) {
+                return [false, 'PrestaShop no pudo guardar el texto. Edítalo desde la ficha de la categoría.'];
+            }
+        } catch (Throwable $e) {
+            return [false, 'PrestaShop rechazó el cambio: ' . $e->getMessage()];
+        }
+        Db::getInstance()->insert('gsc_sync_fix', ['type' => 'category', 'id_object' => $id, 'id_lang' => $lang, 'field' => 'description',
+            'old_value' => pSQL($old, true), 'new_value' => pSQL($html, true), 'code' => 'category_thin_content', 'undone' => 0, 'date_add' => date('Y-m-d H:i:s')]);
+        return [true, 'Texto de la categoría guardado. Se puede deshacer en «Cambios aplicados».'];
     }
 
     private function load(string $type, int $id)

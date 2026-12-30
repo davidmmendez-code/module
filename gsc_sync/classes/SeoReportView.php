@@ -91,7 +91,7 @@ class SeoReportView
             $key = ($it['url'] ?? '') !== '' && isset($it['detail']) ? $it['url'] : 'i' . count($groups);
             if (!isset($groups[$key])) {
                 $groups[$key] = ['title' => (string) ($it['page_label'] ?? $it['label']), 'url' => (string) ($it['url'] ?? ''), 'lines' => [],
-                    'edit_url' => (string) ($it['edit_url'] ?? ''), 'fix' => $it['fix'] ?? null];
+                    'edit_url' => (string) ($it['edit_url'] ?? ''), 'fix' => $it['fix'] ?? null, 'text' => $it['text'] ?? null];
             }
             if (isset($it['detail'])) {
                 $groups[$key]['lines'][] = (string) $it['detail'];
@@ -105,6 +105,17 @@ class SeoReportView
     {
         $links = $g['edit_url'] !== '' ? '<a class="gsd-act" href="' . self::h($g['edit_url']) . '" target="_blank" rel="noopener">Editar en PrestaShop ↗</a>' : '';
         $fix = $g['fix'];
+        if (!empty($g['text']) && $action !== '') {
+            $x = $g['text'];
+            $now = trim(strip_tags((string) $x['current']));
+            return '<div class="gsd-ra">' . $links . '</div><details class="gsd-edit"><summary class="gsd-act">' . ($x['saved'] ? '✔ Guardado · ver o cambiar de nuevo' : 'Ver borrador del texto y editar') . '</summary>'
+                . '<form method="post" action="' . self::h($action) . '"><input type="hidden" name="text_save" value="1"><input type="hidden" name="text_id" value="' . (int) $x['id'] . '"><input type="hidden" name="back" value="' . self::h($back) . '">'
+                . '<p class="gsd-why">Borrador con datos reales de tu tienda (productos, marcas, subcategorías). Lo que solo tú sabes está marcado como «[COMPLETAR: …]»: sustitúyelo por tu texto; mientras queden marcas no se puede guardar. '
+                . 'Etiquetas permitidas: &lt;p&gt; &lt;h2&gt; &lt;h3&gt; &lt;ul&gt; &lt;ol&gt; &lt;li&gt; &lt;strong&gt; &lt;em&gt;. Apunta a 100–300 palabras.</p>'
+                . '<label>Texto de la categoría <span class="gsd-k">Ahora: ' . ($now === '' ? '<i>vacío</i>' : '«' . self::h(mb_substr($now, 0, 120)) . (mb_strlen($now) > 120 ? '…' : '') . '»') . '</span></label>'
+                . '<textarea class="form-control" name="text_html" rows="10">' . self::h((string) $x['draft']) . '</textarea>'
+                . '<button class="btn btn-primary btn-sm" type="submit" style="margin-top:8px">Guardar en la tienda</button> <span class="gsd-k">Se puede deshacer después.</span></form></details>';
+        }
         if (!$fix || $action === '') {
             return $links !== '' ? '<div class="gsd-ra">' . $links . '</div>' : '';
         }

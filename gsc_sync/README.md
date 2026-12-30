@@ -111,3 +111,8 @@ automático, estrellas de valoración desde un módulo de opiniones y feed para 
 - Pestaña «Search Console»: tabla con la posición media de tus 25 búsquedas con más clics y su subida/bajada respecto al análisis anterior (una foto por análisis, últimas 10).
 - «Medir el resultado de los cambios» (en Auditoría): para cada título/descripción cambiado desde el módulo compara los clics, impresiones y posición de esa página antes y después (ventanas iguales de hasta 28 días; hacen falta 14). Máximo 10 páginas por pulsación.
 - «Páginas con el mismo título / misma descripción»: cada página muestra ahora el texto repetido y cuántas páginas lo comparten (se compara el título SEO, no el nombre).
+
+## 1.11.0: textos de categoría y redirección al borrar productos
+
+- «Categorías sin texto descriptivo»: cada categoría ofrece un borrador con datos reales de la tienda (nº de productos activos, marcas más frecuentes, subcategorías). Lo que solo el dueño sabe va como «[COMPLETAR: …]» y no se puede guardar mientras queden marcas ni con menos de 60 palabras. Se guarda en la descripción de la categoría (solo etiquetas simples, sin atributos) y se puede deshacer en «Cambios aplicados».
+- Opción en «Errores 404»: al borrar un producto, su dirección se redirige con un 301 a su categoría principal (desactivada por defecto; no actúa si la categoría principal es Inicio). Los productos solo desactivados siguen apareciendo en el monitor de 404.

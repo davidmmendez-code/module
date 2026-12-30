@@ -27,6 +27,7 @@ require_once __DIR__ . '/classes/IndexRules.php';
 require_once __DIR__ . '/classes/DigestBuilder.php';
 require_once __DIR__ . '/classes/DashboardView.php';
 require_once __DIR__ . '/classes/Diagnostics.php';
+require_once __DIR__ . '/classes/CategoryText.php';
 require_once __DIR__ . '/classes/FixAdvisor.php';
 require_once __DIR__ . '/classes/ActionPlan.php';
 require_once __DIR__ . '/classes/FixEditor.php';
@@ -43,17 +44,17 @@ require_once __DIR__ . '/classes/ChangeImpact.php';
 class Gsc_Sync extends Module
 {
     const HOOKS = [
-        'actionObjectProductAddAfter', 'actionObjectProductUpdateAfter', 'actionObjectProductDeleteAfter',
+        'actionObjectProductAddAfter', 'actionObjectProductUpdateAfter', 'actionObjectProductDeleteAfter', 'actionObjectProductDeleteBefore',
         'actionObjectCategoryAddAfter', 'actionObjectCategoryUpdateAfter',
         'actionObjectCmsAddAfter', 'actionObjectCmsUpdateAfter',
     ];
-    const CONFIG = ['GSC_SITE_URL', 'GSC_SITEMAP_URL', 'GSC_SA_JSON', 'GSC_MIN_INTERVAL', 'GSC_LAST_SITEMAP', 'GSC_SD_AUTO', 'GSC_SCAN', 'GSC_PSI_KEY', 'GSC_CRON_TOKEN', 'GSC_REPORT_EMAIL', 'GSC_LAST_CRON', 'GSC_SD_TYPES', 'GSC_ORG', 'GSC_CONN_OK', 'GSC_SD_REPLACE', 'GSC_STATES', 'GSC_HISTORY', 'GSC_ALERT_DROP', 'GSC_ALERT', 'GSC_POS', 'GSC_IMPACT'];
+    const CONFIG = ['GSC_SITE_URL', 'GSC_SITEMAP_URL', 'GSC_SA_JSON', 'GSC_MIN_INTERVAL', 'GSC_LAST_SITEMAP', 'GSC_SD_AUTO', 'GSC_SCAN', 'GSC_PSI_KEY', 'GSC_CRON_TOKEN', 'GSC_REPORT_EMAIL', 'GSC_LAST_CRON', 'GSC_SD_TYPES', 'GSC_ORG', 'GSC_CONN_OK', 'GSC_SD_REPLACE', 'GSC_STATES', 'GSC_HISTORY', 'GSC_ALERT_DROP', 'GSC_ALERT', 'GSC_POS', 'GSC_IMPACT', 'GSC_AUTO_REDIR'];
 
     public function __construct()
     {
         $this->name = 'gsc_sync';
         $this->tab = 'seo';
-        $this->version = '1.10.0';
+        $this->version = '1.11.0';
         $this->author = 'Dynamic';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.8', 'max' => '9.99.99'];
@@ -115,6 +116,10 @@ class Gsc_Sync extends Module
         } elseif (Tools::isSubmit('run_audit')) {
             $notice = $this->runAudit();
             $tab = Tools::getValue('back') === 'gsc' ? 'gsc' : 'audit';
+        } elseif (Tools::isSubmit('r404_auto_save')) {
+            Configuration::updateValue('GSC_AUTO_REDIR', Tools::getValue('r404_auto') ? 1 : 0);
+            $notice = '<div class="alert alert-success">Guardado.</div>';
+            $tab = '404';
         } elseif (Tools::isSubmit('r404_action')) {
             $notice = $this->handle404Action();
             $tab = '404';
@@ -142,6 +147,9 @@ class Gsc_Sync extends Module
         } elseif (Tools::isSubmit('fix_save')) {
             $notice = $this->saveFix();
             $tab = Tools::getValue('back') === 'gsc' ? 'gsc' : 'audit';
+        } elseif (Tools::isSubmit('text_save')) {
+            $notice = $this->saveCategoryText();
+            $tab = 'audit';
         } elseif (Tools::isSubmit('impact_run')) {
             $notice = $this->measureImpact();
             $tab = 'audit';
@@ -241,6 +249,16 @@ class Gsc_Sync extends Module
         return '<div class="alert alert-' . ($ok ? 'success' : 'danger') . '">' . $this->h($msg) . '</div>';
     }
 
+    private function saveCategoryText(): string
+    {
+        try {
+            [$ok, $msg] = $this->fixEditor()->saveText((int) Tools::getValue('text_id'), (string) Tools::getValue('text_html'));
+        } catch (Throwable $e) {
+            [$ok, $msg] = [false, $e->getMessage()];
+        }
+        return '<div class="alert alert-' . ($ok ? 'success' : 'danger') . '">' . $this->h($msg) . '</div>';
+    }
+
     private function undoFix(): string
     {
         try {
@@ -268,7 +286,7 @@ class Gsc_Sync extends Module
             . '<table class="table"><thead><tr><th>Fecha</th><th>Página</th><th>Campo</th><th>Antes</th><th>Ahora</th><th>Resultado en Google</th><th></th></tr></thead><tbody>';
         foreach ($rows as $r) {
             $html .= '<tr><td>' . $this->h((string) $r['date_add']) . '</td><td>' . ($names[$r['type']] ?? '') . ' #' . (int) $r['id_object'] . '</td>'
-                . '<td>' . ($r['field'] === 'meta_title' ? 'Título SEO' : 'Meta descripción') . '</td><td>' . $short((string) $r['old_value']) . '</td><td>' . $short((string) $r['new_value']) . '</td><td>'
+                . '<td>' . ($r['field'] === 'meta_title' ? 'Título SEO' : ($r['field'] === 'description' ? 'Texto de la categoría' : 'Meta descripción')) . '</td><td>' . $short(trim(strip_tags((string) $r['old_value']))) . '</td><td>' . $short(trim(strip_tags((string) $r['new_value']))) . '</td><td>'
                 . (isset($impact[$r['id_fix']]) ? '<span class="gsd-chip" style="background:' . $verdictChip[$impact[$r['id_fix']]['v']][1] . ';color:' . $verdictChip[$impact[$r['id_fix']]['v']][2] . '">' . $verdictChip[$impact[$r['id_fix']]['v']][0] . '</span> <span class="text-muted" style="font-size:11px">' . $this->h((string) $impact[$r['id_fix']]['text']) . '</span>' : '<span class="text-muted">–</span>')
                 . '</td><td>'
                 . ((int) $r['undone'] ? '<span class="text-muted">Deshecho</span>'
@@ -1001,6 +1019,9 @@ class Gsc_Sync extends Module
         $pending = Monitor404::pending(25);
         $active = Monitor404::redirects();
         $h = '<div class="panel"><h3>Monitor de 404</h3>'
+            . '<form method="post" action="' . $this->h($action) . '" class="checkbox" style="margin:0 0 12px"><label><input type="checkbox" name="r404_auto" value="1"' . (Configuration::get('GSC_AUTO_REDIR') ? ' checked' : '') . '> '
+            . '<b>Al borrar un producto, redirigir su dirección a su categoría principal (301)</b> <span class="text-muted">Así no se pierde el posicionamiento ni las visitas. Los productos desactivados (no borrados) siguen apareciendo en esta lista.</span></label> '
+            . '<button class="btn btn-default btn-sm" name="r404_auto_save" value="1">Guardar</button></form>'
             . '<p class="text-muted">Registra las URLs que no existen y reciben visitas (clientes y Google). Redirige cada una a su página equivalente con un 301, '
             . 'o márcala como eliminada (410) si ya no hay sustituto. Se ordenan primero las que tienen enlaces desde otras webs.</p>';
         if (!$pending) {
@@ -1325,6 +1346,33 @@ class Gsc_Sync extends Module
     public function hookActionObjectProductUpdateAfter($params)
     {
         $this->onChange();
+    }
+
+    /**
+     * A product that is about to be deleted: its address will be a 404 forever, so (if the option is on) it is redirected with a 301
+     * to its default category before it disappears. Never breaks the deletion.
+     */
+    public function hookActionObjectProductDeleteBefore($params)
+    {
+        try {
+            $p = $params['object'] ?? null;
+            if (!Configuration::get('GSC_AUTO_REDIR') || !$p || empty($p->id) || empty($p->id_category_default)) {
+                return;
+            }
+            if ((int) $p->id_category_default === (int) Configuration::get('PS_HOME_CATEGORY') || (int) $p->id_category_default <= 1) {
+                return; // the home category says nothing about the product: it stays a 404 for the monitor to suggest something
+            }
+            $langs = method_exists('Language', 'getIDs') ? Language::getIDs(true) : [(int) Configuration::get('PS_LANG_DEFAULT')];
+            foreach ($langs as $lang) {
+                $from = Rules404::normalizePath((string) parse_url((string) $this->context->link->getProductLink($p, null, null, null, (int) $lang), PHP_URL_PATH));
+                $to = Rules404::validateTarget((string) parse_url((string) $this->context->link->getCategoryLink((int) $p->id_category_default, null, (int) $lang), PHP_URL_PATH), $this->shopHost());
+                if ($from !== null && $to !== null && $from !== '/' && rtrim($to, '/') !== $from) {
+                    Monitor404::upsertRedirect($from, $to, 301);
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('SEOrganic redirect on delete: ' . $e->getMessage());
+        }
     }
 
     public function hookActionObjectProductDeleteAfter($params)
