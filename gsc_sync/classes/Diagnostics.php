@@ -74,7 +74,7 @@ class Diagnostics
         }
 
         if (!empty($f['tables_missing'])) {
-            $add('tables', 'fail', 'Tablas del módulo', 'Faltan: ' . implode(', ', $f['tables_missing']) . '.', 'Desinstala y vuelve a instalar el módulo (los ajustes se conservan al reinstalar solo si no los borras).');
+            $add('tables', 'fail', 'Tablas del módulo', 'Faltan: ' . implode(', ', $f['tables_missing']) . '.', 'Abre esta pantalla otra vez: el módulo intenta crearlas sin tocar tus datos. Si sigue fallando, el usuario de la base de datos no puede crear tablas: pide a tu hosting que lo permita.');
         } else {
             $add('tables', 'ok', 'Tablas del módulo', 'Todas existen.', '');
         }

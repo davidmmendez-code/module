@@ -20,6 +20,21 @@ return [
     ) ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8mb4',
 
     // URLs that returned 404, with the redirect chosen for them (code 0 = none, 301/302/410).
+    // Texts changed from the audit, with the previous value so each change can be undone.
+    'CREATE TABLE IF NOT EXISTS `PREFIX_gsc_sync_fix` (
+        `id_fix` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+        `type` VARCHAR(10) NOT NULL DEFAULT \'\',
+        `id_object` INT UNSIGNED NOT NULL,
+        `id_lang` INT UNSIGNED NOT NULL,
+        `field` VARCHAR(20) NOT NULL DEFAULT \'\',
+        `old_value` TEXT NOT NULL,
+        `new_value` TEXT NOT NULL,
+        `code` VARCHAR(40) NOT NULL DEFAULT \'\',
+        `undone` TINYINT(1) NOT NULL DEFAULT 0,
+        `date_add` DATETIME NOT NULL,
+        PRIMARY KEY (`id_fix`),
+        KEY `idx_object` (`type`, `id_object`)
+    ) ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8mb4',
     'CREATE TABLE IF NOT EXISTS `PREFIX_gsc_sync_404` (
         `id_404` INT UNSIGNED NOT NULL AUTO_INCREMENT,
         `path_hash` CHAR(32) NOT NULL,

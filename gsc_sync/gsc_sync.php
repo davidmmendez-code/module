@@ -41,7 +41,7 @@ class Gsc_Sync extends Module
     {
         $this->name = 'gsc_sync';
         $this->tab = 'seo';
-        $this->version = '1.4.0';
+        $this->version = '1.5.0';
         $this->author = 'Dynamic';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.8', 'max' => '9.99.99'];
@@ -88,6 +88,7 @@ class Gsc_Sync extends Module
 
     public function getContent()
     {
+        $this->ensureTables();
         $notice = '';
         $tab = 'summary';
         if (Tools::isSubmit('save_gsc')) {
@@ -175,12 +176,28 @@ class Gsc_Sync extends Module
             $headerForm, $tabs, $active);
     }
 
+    /** Creates any missing table of the module. Only CREATE TABLE IF NOT EXISTS: safe if the upgrade script did not run. */
+    private function ensureTables(): void
+    {
+        try {
+            foreach (['gsc_sync_log', 'gsc_sync_report', 'gsc_sync_404', 'gsc_sync_fix'] as $t) {
+                Db::getInstance()->getValue('SELECT 1 FROM `' . _DB_PREFIX_ . $t . '` LIMIT 1');
+            }
+        } catch (Throwable $e) {
+            try {
+                $this->runSql(__DIR__ . '/sql/install.php');
+            } catch (Throwable $e2) {
+                // the Diagnostics tab reports what is still missing
+            }
+        }
+    }
+
     /** Facts about the server and the shop for the Diagnostics tab. */
     private function diagnosticFacts(?array $report): array
     {
         $db = Db::getInstance();
         $missing = [];
-        foreach (['gsc_sync_log', 'gsc_sync_report', 'gsc_sync_404'] as $t) {
+        foreach (['gsc_sync_log', 'gsc_sync_report', 'gsc_sync_404', 'gsc_sync_fix'] as $t) {
             try {
                 $db->getValue('SELECT 1 FROM `' . _DB_PREFIX_ . $t . '` LIMIT 1');
             } catch (Throwable $e) {

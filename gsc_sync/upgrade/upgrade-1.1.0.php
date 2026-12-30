@@ -12,6 +12,8 @@ function upgrade_module_1_1_0($module)
             return false;
         }
     }
-    Configuration::updateValue('GSC_SD_AUTO', 1);
+    if (Configuration::get('GSC_SD_AUTO') === false || Configuration::get('GSC_SD_AUTO') === null) { // never overwrite a choice already made
+        Configuration::updateValue('GSC_SD_AUTO', 1);
+    }
     return $module->registerHook('displayHeader');
 }

@@ -27,6 +27,19 @@ class GscRules
         return strtr($s, ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ü' => 'u', 'ñ' => 'n']);
     }
 
+    /** The meaningful words of the query (as typed, lower case) that the text does not contain. */
+    public static function missingTokens(string $query, string $text): array
+    {
+        $plainText = self::plain($text);
+        $out = [];
+        foreach (preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($query)) as $w) {
+            if (mb_strlen($w) >= 3 && !in_array(self::plain($w), self::STOPWORDS, true) && strpos($plainText, self::plain($w)) === false && !in_array($w, $out, true)) {
+                $out[] = $w;
+            }
+        }
+        return $out;
+    }
+
     /** True if the page text does not contain every meaningful word of the query. */
     public static function titleMisses(string $query, string $text): bool
     {
