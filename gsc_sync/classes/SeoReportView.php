@@ -90,7 +90,8 @@ class SeoReportView
         foreach ($items as $it) {
             $key = ($it['url'] ?? '') !== '' && isset($it['detail']) ? $it['url'] : 'i' . count($groups);
             if (!isset($groups[$key])) {
-                $groups[$key] = ['title' => (string) ($it['page_label'] ?? $it['label']), 'url' => (string) ($it['url'] ?? ''), 'lines' => []];
+                $groups[$key] = ['title' => (string) ($it['page_label'] ?? $it['label']), 'url' => (string) ($it['url'] ?? ''), 'lines' => [],
+                    'edit_url' => (string) ($it['edit_url'] ?? ''), 'fix' => $it['fix'] ?? null];
             }
             if (isset($it['detail'])) {
                 $groups[$key]['lines'][] = (string) $it['detail'];
@@ -99,8 +100,33 @@ class SeoReportView
         return array_values($groups);
     }
 
+    /** «Editar en PrestaShop» link and, for text findings, the draft of title and description to review, edit and save. */
+    public static function editor(array $g, string $action, string $back): string
+    {
+        $links = $g['edit_url'] !== '' ? '<a class="gsd-act" href="' . self::h($g['edit_url']) . '" target="_blank" rel="noopener">Editar en PrestaShop ↗</a>' : '';
+        $fix = $g['fix'];
+        if (!$fix || $action === '') {
+            return $links !== '' ? '<div class="gsd-ra">' . $links . '</div>' : '';
+        }
+        $cur = function (string $v) { return $v === '' ? '<i>vacío (Google usa el nombre de la página)</i>' : '«' . self::h($v) . '» · ' . mb_strlen($v) . ' caracteres'; };
+        $host = (string) parse_url($g['url'], PHP_URL_HOST) . (string) parse_url($g['url'], PHP_URL_PATH);
+        $form = '<details class="gsd-edit"><summary class="gsd-act">' . ($fix['saved'] ? '✔ Guardado · ver o cambiar de nuevo' : 'Ver propuesta y editar') . '</summary>'
+            . '<form method="post" action="' . self::h($action) . '" data-host="' . self::h($host) . '">'
+            . '<input type="hidden" name="fix_save" value="1"><input type="hidden" name="fix_type" value="' . self::h($fix['type']) . '"><input type="hidden" name="fix_id" value="' . (int) $fix['id'] . '">'
+            . '<input type="hidden" name="fix_code" value="' . self::h($fix['code']) . '"><input type="hidden" name="back" value="' . self::h($back) . '">'
+            . '<p class="gsd-why">' . self::h($fix['why']) . '</p>'
+            . '<label>Título SEO <span class="gsd-k">Ahora: ' . $cur($fix['current_title']) . '</span></label>'
+            . '<input class="form-control" name="fix_title" maxlength="' . FixAdvisor::TITLE_FIELD_MAX . '" value="' . self::h($fix['title']) . '"><div class="gsd-cnt" data-for="fix_title" data-min="20" data-max="' . FixAdvisor::TITLE_MAX . '"></div>'
+            . '<label>Meta descripción <span class="gsd-k">Ahora: ' . $cur($fix['current_description']) . '</span></label>'
+            . '<textarea class="form-control" name="fix_desc" rows="3" maxlength="' . FixAdvisor::DESC_FIELD_MAX . '">' . self::h($fix['description']) . '</textarea><div class="gsd-cnt" data-for="fix_desc" data-min="' . FixAdvisor::DESC_MIN . '" data-max="160"></div>'
+            . '<div class="gsd-serp"><div class="gsd-serp-u"></div><div class="gsd-serp-t"></div><div class="gsd-serp-d"></div><div class="gsd-k">Así se vería en Google (aproximado)</div></div>'
+            . '<button class="btn btn-primary btn-sm" type="submit">Guardar en la tienda</button> <span class="gsd-k">Se puede deshacer después.</span>'
+            . '</form></details>';
+        return '<div class="gsd-ra">' . $links . '</div>' . $form;
+    }
+
     /** The list of findings: what, why, how, and the affected pages grouped, 10 at a time, with a filter. */
-    public static function findings(array $f): string
+    public static function findings(array $f, string $action = '', string $back = 'audit'): string
     {
         $html = '';
         foreach ($f as $x) {
@@ -125,7 +151,7 @@ class SeoReportView
                     foreach ($g['lines'] as $l) {
                         $html .= '<div class="gsd-rl">' . self::h($l) . '</div>';
                     }
-                    $html .= '</div>';
+                    $html .= self::editor($g, $action, $back) . '</div>';
                 }
                 $html .= '</div>';
                 if (count($groups) > self::PAGE_SIZE) {

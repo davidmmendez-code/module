@@ -16,7 +16,7 @@ class ContentRules
         $byType = function (string $t) use ($rows) {
             return array_values(array_filter($rows, function ($r) use ($t) { return $r['type'] === $t; }));
         };
-        $hit = function ($r) { return ['label' => '#' . $r['id'] . ' ' . $r['name'], 'url' => $r['url']]; };
+        $hit = function ($r) { return ['label' => '#' . $r['id'] . ' ' . $r['name'], 'url' => $r['url'], 'type' => $r['type'], 'id' => (int) $r['id']]; };
         $len = function (string $s): int { return mb_strlen(self::text($s)); };
 
         $products = $byType('product');

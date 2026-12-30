@@ -10,14 +10,16 @@ define('_PS_VERSION_', '8.1.0'); define('_DB_PREFIX_', 'ps_'); define('_MYSQL_EN
 function pSQL($s, $html = false) { return addslashes((string) $s); }
 class Configuration { static $v = ['PS_LANG_DEFAULT' => 1, 'PS_HOME_CATEGORY' => 2, 'PS_SHOP_NAME' => 'Mi Tienda', 'GSC_CRON_TOKEN' => 'tok123', 'GSC_MIN_INTERVAL' => 60, 'GSC_SD_AUTO' => 1];
   static function get($k) { return self::$v[$k] ?? null; } static function updateValue($k, $v) { self::$v[$k] = $v; return true; } static function deleteByName($k) { unset(self::$v[$k]); } }
-class Db { static $i; static $blobs = []; static $sql = []; static function getInstance() { return self::$i ?: self::$i = new Db; }
+class Db { static $i; static $blobs = []; static $sql = []; static $inserted = []; static function getInstance() { return self::$i ?: self::$i = new Db; }
   function execute($q) { self::$sql[] = $q; if (preg_match("/REPLACE INTO `ps_gsc_sync_report` \(id_report, data\) VALUES \((\d+), '(.*)'\)$/s", $q, $m)) self::$blobs[(int) $m[1]] = stripslashes($m[2]); return true; }
-  function insert($t, $d) { return true; }
+  function insert($t, $d) { if ($t === 'gsc_sync_fix') { $d['id_fix'] = count(self::$inserted) + 1; self::$inserted[] = $d; } return true; }
   function getValue($q) { if (preg_match('/FROM `ps_gsc_sync_report` WHERE id_report = (\d+)/', $q, $m)) return self::$blobs[(int) $m[1]] ?? false; return 0; }
-  function getRow($q) { return false; }
+  function getRow($q) { if (strpos($q, 'gsc_sync_fix') !== false && preg_match('/id_fix = (\d+)/', $q, $m)) { return self::$inserted[(int) $m[1] - 1] ?? false; } return false; }
   function executeS($q) {
     if (strpos($q, 'gsc_sync_404') !== false) return strpos($q, 'code > 0') !== false ? [['id_404' => 2, 'path' => '/hecho', 'target' => '/nuevo', 'code' => 301, 'served' => 7]]
       : [['id_404' => 1, 'path' => '/12-singer-4423-maquina-de-coser.html', 'hits' => 9, 'referer' => 'https://blog.com/p', 'external_ref' => 1]];
+    if (preg_match('/FROM ps_product_lang WHERE id_lang/', $q)) return [['id' => 7, 'name' => 'Singer 14SH654 Overlock', 'meta_title' => '', 'meta_description' => '', 'short' => '<p>Remalladora de 4 hilos con arrastre diferencial.</p>', 'long_text' => '']];
+    if (strpos($q, 'gsc_sync_fix') !== false && strpos($q, 'ORDER BY id_fix') !== false) return array_reverse(Db::$inserted);
     if (strpos($q, 'product_lang pl') !== false && strpos($q, 'link_rewrite') !== false) return [['id' => 7, 'slug' => 'singer-4423-maquina-de-coser']];
     if (strpos($q, 'category_lang cl') !== false && strpos($q, 'link_rewrite') !== false) return [];
     if (strpos($q, 'gsc_sync_log') !== false) return [['date_add' => '2026-12-22', 'type' => 'sitemap', 'target' => 'x', 'ok' => 1, 'message' => '']];
@@ -26,11 +28,14 @@ class Tools { static function isSubmit($k) { return isset($_POST[$k]); } static 
 class Validate { static function isEmail($e) { return (bool) filter_var($e, FILTER_VALIDATE_EMAIL); } }
 class Language { static function getIsoById($id) { return 'es'; } }
 class Mail { static $sent = []; static function Send(...$a) { self::$sent[] = $a; return true; } }
-class Link { function getAdminLink($c, $t = true, $r = [], $p = []) { return 'https://shop.invalid/admin/index.php?configure=gsc_sync&token=t'; } function getBaseLink($s = null) { return 'https://shop.invalid/'; }
+class Link { function getAdminLink($c, $t = true, $r = [], $p = []) { if (isset($r['route'])) { if ($r['route'] === 'admin_products_edit') { throw new Exception('no route'); } return 'https://shop.invalid/admin/sf/' . $r['route'] . '/' . ($r['id'] ?? '') . '?_token=t'; } return 'https://shop.invalid/admin/index.php?configure=gsc_sync&token=t'; } function getBaseLink($s = null) { return 'https://shop.invalid/'; }
   function getModuleLink($m, $c, $p = []) { return "https://shop.invalid/module/$m/$c" . ($p ? '?' . http_build_query($p) : ''); }
   function getProductLink() { return 'https://shop.invalid/p7'; } function getCategoryLink() { return 'https://shop.invalid/c5'; } function getCMSLink() { return 'https://shop.invalid/cms'; } function getPageLink() { return 'https://shop.invalid/contacto'; } }
 class Context { static $c; public $link, $shop, $language, $currency, $controller; static function getContext() { return self::$c ?: self::$c = new Context; }
   function __construct() { $this->link = new Link; $this->shop = (object) ['id' => 1]; $this->language = (object) ['id' => 1]; $this->currency = (object) ['iso_code' => 'EUR']; } }
+class Product { static $store = [7 => ['meta_title' => [1 => ''], 'meta_description' => [1 => '']]]; static $updates = 0; public $id, $meta_title, $meta_description;
+  function __construct($id) { if (isset(self::$store[$id])) { $this->id = $id; $this->meta_title = self::$store[$id]['meta_title']; $this->meta_description = self::$store[$id]['meta_description']; } }
+  function update() { self::$store[$this->id] = ['meta_title' => $this->meta_title, 'meta_description' => $this->meta_description]; self::$updates++; return true; } }
 class Module { public $name, $tab, $version, $author, $need_instance, $ps_versions_compliancy, $bootstrap, $displayName, $description, $context;
   function __construct() { $this->context = Context::getContext(); } function install() { return true; } function uninstall() { return true; } function registerHook($h) { return true; } }
 
@@ -39,7 +44,7 @@ $m = new Gsc_Sync();
 $run = function (array $post) use ($m) { $_POST = $post; return $m->getContent(); };
 $fails = 0;
 $expect = function ($name, $html, ...$needles) use (&$fails) {
-    foreach ($needles as $n) { if (strpos($html, $n) === false) { $fails++; echo "FAIL: $name — missing «$n»\n"; return; } }
+    foreach ($needles as $n) { if (strpos($html, $n) === false) { $fails++; echo "FAIL: $name — missing «{$n}»\n"; return; } }
     echo "ok:   $name\n"; };
 
 $h = $run([]);
@@ -74,4 +79,38 @@ echo ($s && $s[1] === 'gsc_digest' && $s[4] === 'a@b.es' && strpos($s[3]['{repor
 echo (is_file(__DIR__ . '/../gsc_sync/mails/es/gsc_digest.html')) ? "ok:   template present for es\n" : "FAIL: template es\n";
 Configuration::$v['GSC_REPORT_EMAIL'] = '';
 $expect('no recipient => explained', $m->runScheduledReport(), 'Sin destinatario');
+
+// ---- Fix from the audit: draft, edit link, save, undo -------------------------------------------
+$seed = ['generated' => '2026-12-28 10:00', 'score' => 70, 'entities' => 1, 'pages_ok' => 1, 'gsc' => null, 'gsc_error' => 'not_configured', 'findings' => [
+    ['code' => 'meta_description_missing', 'severity' => 'medium', 'title' => 'Páginas sin meta descripción', 'why' => 'x', 'fix' => 'y', 'count' => 1, 'auto' => false,
+     'items' => [['label' => '#7 Singer 14SH654 Overlock', 'url' => 'https://shop.invalid/p7', 'type' => 'product', 'id' => 7]]],
+    ['code' => 'product_no_images', 'severity' => 'high', 'title' => 'Productos sin ninguna imagen', 'why' => 'x', 'fix' => 'y', 'count' => 1, 'auto' => false,
+     'items' => [['label' => '#7 Singer', 'url' => 'https://shop.invalid/p7', 'type' => 'product', 'id' => 7]]]]];
+Db::$blobs[1] = json_encode($seed);
+$page = $run([]);
+$expect('audit tab: edit link to the back office (first route that exists)', $page, 'Editar en PrestaShop', 'admin/sf/admin_product_form/7');
+$expect('audit tab: draft with the page text and the shop name', $page, 'Ver propuesta y editar', 'Remalladora de 4 hilos con arrastre diferencial.', 'Descúbrelo en Mi Tienda.');
+$expect('audit tab: a description finding leaves the title untouched; live preview markup present', $page, 'name="fix_title" maxlength="255" value=""', 'gsd-serp', 'name="fix_desc"');
+echo substr_count($page, 'name="fix_title"') === 1 ? "ok:   only the text finding gets an editor (images finding: link only)\n" : "FAIL: editor count\n"; $fails += substr_count($page, 'name="fix_title"') === 1 ? 0 : 1;
+
+$save = ['fix_save' => 1, 'fix_type' => 'product', 'fix_id' => 7, 'fix_code' => 'meta_description_missing', 'back' => 'audit',
+    'fix_title' => 'Singer 14SH654 | Overlock <b>x</b>', 'fix_desc' => 'Remalladora de 4 hilos; ideal para punto elástico. Descúbrelo en Mi Tienda.'];
+$out = $run($save);
+$expect('save: confirmation', $out, 'Guardado en la tienda', 'título SEO y meta descripción');
+echo Product::$updates === 1 ? "ok:   PrestaShop object saved once\n" : "FAIL: saved " . Product::$updates . " times\n"; $fails += Product::$updates === 1 ? 0 : 1;
+$st = Product::$store[7];
+echo ($st['meta_title'][1] === 'Singer 14SH654 | Overlock x' && strpos($st['meta_description'][1], ';') === false) ? "ok:   forbidden characters and tags removed before saving\n" : "FAIL: sanitize: " . json_encode($st) . "\n";
+$fails += ($st['meta_title'][1] === 'Singer 14SH654 | Overlock x' && strpos($st['meta_description'][1], ';') === false) ? 0 : 1;
+echo count(Db::$inserted) === 2 && Db::$inserted[0]['old_value'] === '' ? "ok:   history keeps the previous values\n" : "FAIL: history\n"; $fails += (count(Db::$inserted) === 2 && Db::$inserted[0]['old_value'] === '') ? 0 : 1;
+$expect('save again with the same texts: nothing to change', $run($save), 'No había nada que cambiar');
+echo Product::$updates === 1 ? "ok:   no second write\n" : "FAIL: second write\n"; $fails += Product::$updates === 1 ? 0 : 1;
+$expect('history panel lists the change with an undo button', $run([]), 'Cambios aplicados desde el análisis', 'name="fix_undo"');
+$expect('save rejects an unknown type', $run(['fix_save' => 1, 'fix_type' => 'order', 'fix_id' => 1, 'fix_title' => 'x', 'fix_desc' => 'y']), 'No se reconoce');
+$expect('save: page that does not exist', $run(['fix_save' => 1, 'fix_type' => 'product', 'fix_id' => 999, 'fix_title' => 'x', 'fix_desc' => 'y']), 'ya no existe');
+$out = $run(['fix_undo' => 1]);
+$expect('undo restores the title', $out, 'Texto anterior restaurado');
+echo ($out && Product::$store[7]['meta_title'][1] === '' && Product::$store[7]['meta_description'][1] !== '') ? "ok:   title restored, description still pending its own undo\n" : "FAIL: undo state " . json_encode(Product::$store[7]) . "\n";
+$fails += (Product::$store[7]['meta_title'][1] === '' && Product::$store[7]['meta_description'][1] !== '') ? 0 : 1;
+Product::$store[7]['meta_description'][1] = 'Editado a mano después';
+$expect('undo refuses to overwrite a later manual edit', $run(['fix_undo' => 2]), 'se cambió después');
 echo $fails ? "\n$fails FAILED\n" : "\nAll passed\n";

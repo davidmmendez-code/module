@@ -27,6 +27,8 @@ require_once __DIR__ . '/classes/IndexRules.php';
 require_once __DIR__ . '/classes/DigestBuilder.php';
 require_once __DIR__ . '/classes/DashboardView.php';
 require_once __DIR__ . '/classes/Diagnostics.php';
+require_once __DIR__ . '/classes/FixAdvisor.php';
+require_once __DIR__ . '/classes/FixEditor.php';
 
 class Gsc_Sync extends Module
 {
@@ -121,9 +123,61 @@ class Gsc_Sync extends Module
         } elseif (Tools::isSubmit('digest_send')) {
             $notice = $this->sendDigestNow();
             $tab = 'digest';
+        } elseif (Tools::isSubmit('fix_save')) {
+            $notice = $this->saveFix();
+            $tab = Tools::getValue('back') === 'gsc' ? 'gsc' : 'audit';
+        } elseif (Tools::isSubmit('fix_undo')) {
+            $notice = $this->undoFix();
+            $tab = 'audit';
         }
         $baseUrl = $this->context->link->getAdminLink('AdminModules', true, [], ['configure' => $this->name]);
         return $notice . $this->dashboard($baseUrl, $tab);
+    }
+
+    private function fixEditor(): FixEditor
+    {
+        return new FixEditor($this->context);
+    }
+
+    private function saveFix(): string
+    {
+        try {
+            [$ok, $msg] = $this->fixEditor()->save((string) Tools::getValue('fix_type'), (int) Tools::getValue('fix_id'),
+                (string) Tools::getValue('fix_title'), (string) Tools::getValue('fix_desc'), (string) Tools::getValue('fix_code'));
+        } catch (Throwable $e) {
+            [$ok, $msg] = [false, $e->getMessage()];
+        }
+        return '<div class="alert alert-' . ($ok ? 'success' : 'danger') . '">' . $this->h($msg) . '</div>';
+    }
+
+    private function undoFix(): string
+    {
+        try {
+            [$ok, $msg] = $this->fixEditor()->undo((int) Tools::getValue('fix_undo'));
+        } catch (Throwable $e) {
+            [$ok, $msg] = [false, $e->getMessage()];
+        }
+        return '<div class="alert alert-' . ($ok ? 'success' : 'danger') . '">' . $this->h($msg) . '</div>';
+    }
+
+    /** Last changes made from the audit, each with an undo button. */
+    private function historyPanel(string $action): string
+    {
+        $rows = $this->fixEditor()->history(15);
+        if (!$rows) {
+            return '';
+        }
+        $names = ['product' => 'Producto', 'category' => 'Categoría', 'cms' => 'Página'];
+        $short = function (string $s) { return $this->h(mb_strlen($s) > 70 ? mb_substr($s, 0, 70) . '…' : $s); };
+        $html = '<div class="panel"><h3>Cambios aplicados desde el análisis</h3><table class="table"><thead><tr><th>Fecha</th><th>Página</th><th>Campo</th><th>Antes</th><th>Ahora</th><th></th></tr></thead><tbody>';
+        foreach ($rows as $r) {
+            $html .= '<tr><td>' . $this->h((string) $r['date_add']) . '</td><td>' . ($names[$r['type']] ?? '') . ' #' . (int) $r['id_object'] . '</td>'
+                . '<td>' . ($r['field'] === 'meta_title' ? 'Título SEO' : 'Meta descripción') . '</td><td>' . $short((string) $r['old_value']) . '</td><td>' . $short((string) $r['new_value']) . '</td><td>'
+                . ((int) $r['undone'] ? '<span class="text-muted">Deshecho</span>'
+                    : '<form method="post" action="' . $this->h($action) . '" style="margin:0"><button class="btn btn-default btn-sm" name="fix_undo" value="' . (int) $r['id_fix'] . '">Deshacer</button></form>')
+                . '</td></tr>';
+        }
+        return $html . '</tbody></table></div>';
     }
 
     /** Findings whose code starts with one of the prefixes ($in = true) or with none of them ($in = false). */
@@ -146,6 +200,13 @@ class Gsc_Sync extends Module
     private function dashboard(string $action, string $active): string
     {
         $report = $this->lastReport();
+        if ($report && !empty($report['findings'])) { // edit links and drafts of title/description, only for display
+            try {
+                $report['findings'] = $this->fixEditor()->annotate($report['findings'], (string) $report['generated']);
+            } catch (Throwable $e) {
+                // the report is still shown without the edit buttons
+            }
+        }
         $psi = $this->loadBlob(3);
         $idxBlob = $this->loadBlob(4);
         $pending = 0;
@@ -164,7 +225,7 @@ class Gsc_Sync extends Module
             . '<button class="btn btn-primary" name="run_audit" value="1">Analizar ahora</button></form>';
         $tabs = [
             'summary' => ['Resumen', DashboardView::overview($report, $psi, $net), null],
-            'audit' => ['Auditoría', $this->auditPanel($action, $report, $auditFindings), $report ? count($auditFindings) : null],
+            'audit' => ['Auditoría', $this->auditPanel($action, $report, $auditFindings) . $this->historyPanel($action), $report ? count($auditFindings) : null],
             'gsc' => ['Search Console', $this->gscTab($action, $report), null],
             'speed' => ['Velocidad', $this->speedPanel($action) . SeoReportView::findings($this->pick($report, ['psi_'], true)), null],
             '404' => ['Errores 404', $this->panel404($action), $pending ?: null],
@@ -240,7 +301,7 @@ class Gsc_Sync extends Module
             . '<span class="text-muted" style="font-size:12px">' . ($connected ? 'Conectado a ' . $this->h((string) Configuration::get('GSC_SITE_URL')) : 'Sin conexión: configúrala en «Ajustes».') . '</span></form>';
         $findings = $this->pick($report, ['gsc_', 'idx_'], true);
         return $form . SeoReportView::renderGsc($report['gsc'] ?? null, (string) ($report['gsc_error'] ?? ''))
-            . ($findings ? '<h4 style="margin:18px 0 8px">Recomendaciones de contenido e indexación</h4>' . SeoReportView::findings($findings)
+            . ($findings ? '<h4 style="margin:18px 0 8px">Recomendaciones de contenido e indexación</h4>' . SeoReportView::findings($findings, $action, 'gsc')
                 : ($report && $connected ? '<div class="alert alert-success">Sin recomendaciones nuevas con los datos actuales.</div>' : ''));
     }
 
@@ -353,7 +414,7 @@ class Gsc_Sync extends Module
             . '<button class="btn btn-primary" type="submit" name="run_audit" value="1">Analizar ahora</button> '
             . '<span class="text-muted">Revisa el catálogo y abre unas pocas páginas de la tienda. Vuelve a analizar si cambias de tema.</span>'
             . '</form></div>'
-            . ($report ? $head . ($findings ? SeoReportView::findings($findings) : '<div class="alert alert-success">No se han encontrado problemas.</div>')
+            . ($report ? $head . ($findings ? SeoReportView::findings($findings, $action, 'audit') : '<div class="alert alert-success">No se han encontrado problemas.</div>')
                 : '<p class="text-muted">Todavía no hay ningún análisis. Pulsa «Analizar ahora».</p>');
     }
 

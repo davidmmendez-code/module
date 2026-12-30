@@ -62,8 +62,10 @@ class GscRules
             $r['query'], number_format($r['position'], 1, ',', ''), $r['impressions'], number_format($r['ctr'] * 100, 1, ',', ''));
         $known = $catalog[self::normalizeUrl($r['page'])]['label'] ?? '';
         $path = (string) parse_url($r['page'], PHP_URL_PATH);
+        $entry = $catalog[self::normalizeUrl($r['page'])] ?? null;
         return ['label' => ($label !== '' ? $label . ' · ' : '') . $detail, 'url' => $r['page'], 'weight' => $r['impressions'],
-            'detail' => $detail, 'page_label' => $label !== '' ? $label : ($known !== '' ? $known : ($path !== '' ? $path : $r['page']))];
+            'detail' => $detail, 'query' => $r['query'],
+            'type' => $entry['type'] ?? null, 'id' => isset($entry['id']) ? (int) $entry['id'] : null, 'page_label' => $label !== '' ? $label : ($known !== '' ? $known : ($path !== '' ? $path : $r['page']))];
     }
 
     private static function make(string $code, string $sev, string $title, string $why, string $fix, array $items): ?array

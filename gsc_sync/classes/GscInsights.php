@@ -37,7 +37,7 @@ class GscInsights
 
         $catalog = [];
         foreach ($catalogRows as $c) {
-            $catalog[GscRules::normalizeUrl($c['url'])] = ['label' => '#' . $c['id'] . ' ' . $c['name'], 'url' => $c['url'], 'type' => $c['type'],
+            $catalog[GscRules::normalizeUrl($c['url'])] = ['label' => '#' . $c['id'] . ' ' . $c['name'], 'url' => $c['url'], 'type' => $c['type'], 'id' => (int) $c['id'],
                 'text' => trim(($c['meta_title'] !== '' ? $c['meta_title'] : '') . ' ' . $c['name'])];
         }
         $summary = GscRules::summary($rows, $cur, $prev, "$start – $end");
