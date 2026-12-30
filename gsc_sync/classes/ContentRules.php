@@ -57,16 +57,21 @@ class ContentRules
                 $groups[$k][] = $r;
             }
         }
+        // Each item says which title it shares and with how many pages: the names of the pages may differ, the title Google reads does not.
         $dup = [];
         foreach ($groups as $g) {
             if (count($g) > 1) {
-                $dup = array_merge($dup, $g);
+                foreach ($g as $r) {
+                    $own = trim($r['meta_title']) !== '';
+                    $dup[] = $hit($r) + ['detail' => 'Título que ve Google' . ($own ? '' : ' (esta página no tiene título SEO propio y usa su nombre)') . ': «' . self::text($eff($r)) . '» · lo comparten ' . count($g) . ' páginas'];
+                }
             }
         }
         $add('title_duplicate', 'high', 'Páginas con el mismo título',
-            'Si varias páginas comparten título compiten entre sí por la misma búsqueda y Google no sabe cuál mostrar.',
-            'Dale a cada página un título propio y distinto (modelo, marca o característica que la diferencie).',
-            array_map($hit, $dup));
+            'Google no lee el nombre de la página sino su «título SEO». Estas páginas tienen exactamente el mismo título SEO (aunque sus nombres sean distintos), '
+            . 'así que compiten entre sí por la misma búsqueda y Google no sabe cuál mostrar. Bajo cada página verás el título repetido; las que lo comparten van seguidas.',
+            'Dale a cada página un título SEO propio y distinto: «Editar» → «Ver propuesta y editar» sugiere uno (modelo, tamaño, marca…).',
+            $dup);
 
         $descGroups = [];
         foreach (array_merge($products, $categories, $cms) as $r) {
@@ -78,13 +83,16 @@ class ContentRules
         $dupD = [];
         foreach ($descGroups as $g) {
             if (count($g) > 1) {
-                $dupD = array_merge($dupD, $g);
+                foreach ($g as $r) {
+                    $txt = self::text($r['meta_description']);
+                    $dupD[] = $hit($r) + ['detail' => 'Descripción repetida en ' . count($g) . ' páginas: «' . (mb_strlen($txt) > 110 ? mb_substr($txt, 0, 110) . '…' : $txt) . '»'];
+                }
             }
         }
         $add('description_duplicate', 'medium', 'Páginas con la misma meta descripción',
-            'Descripciones repetidas hacen que los resultados parezcan iguales y reducen los clics.',
+            'Descripciones repetidas hacen que los resultados parezcan iguales y reducen los clics. Bajo cada página verás el texto repetido.',
             'Escribe una meta descripción distinta para cada página.',
-            array_map($hit, $dupD));
+            $dupD);
 
         $add('product_thin_content', 'medium', 'Productos con muy poco texto',
             'Una ficha con menos de unas 150 letras da poco que posicionar y se parece a la de otras tiendas que copian el texto del fabricante.',

@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . "/PositionTracker.php";
 /**
  * Turns Search Console data (clicks, impressions, CTR, position) into content recommendations.
  * Rows: [query, page, clicks, impressions, ctr (0-1), position]. No PrestaShop dependencies.
@@ -221,6 +222,27 @@ class GscRules
                     'position' => $x['impressions'] ? $x['posw'] / $x['impressions'] : 0];
             }, array_slice($a, 0, 10));
         };
-        return ['period' => $period, 'cur' => $cur, 'prev' => $prev, 'top_queries' => $agg('query'), 'top_pages' => $agg('page')];
+        $tracked = [];
+        foreach (array_slice(self::byQuery($rows), 0, PositionTracker::TRACKED) as $q) {
+            $tracked[] = $q;
+        }
+        return ['period' => $period, 'cur' => $cur, 'prev' => $prev, 'top_queries' => $agg('query'), 'top_pages' => $agg('page'), 'tracked' => $tracked];
+    }
+
+    /** Queries with their clicks, impressions and average position (weighted by impressions), most clicks first. */
+    public static function byQuery(array $rows): array
+    {
+        $a = [];
+        foreach ($rows as $r) {
+            $k = $r['query'];
+            $a[$k] = $a[$k] ?? ['query' => $k, 'clicks' => 0, 'impressions' => 0, 'posw' => 0];
+            $a[$k]['clicks'] += $r['clicks'];
+            $a[$k]['impressions'] += $r['impressions'];
+            $a[$k]['posw'] += $r['position'] * $r['impressions'];
+        }
+        usort($a, function ($x, $y) { return [$y['clicks'], $y['impressions']] <=> [$x['clicks'], $x['impressions']]; });
+        return array_map(function ($x) {
+            return ['query' => $x['query'], 'clicks' => $x['clicks'], 'impressions' => $x['impressions'], 'position' => $x['impressions'] ? round($x['posw'] / $x['impressions'], 1) : 0];
+        }, $a);
     }
 }

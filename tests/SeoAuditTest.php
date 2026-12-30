@@ -50,6 +50,8 @@ $byCode = array_column($f, null, 'code');
 $check('product without images', 1, $byCode['product_no_images']['count']);
 $check('meta description missing (only #1)', 1, $byCode['meta_description_missing']['count']);
 $check('duplicate title finds the pair', 2, $byCode['title_duplicate']['count']);
+$d0 = $byCode['title_duplicate']['items'][0]['detail'] ?? '';
+$check('each duplicate says which title is repeated and by how many pages', true, strpos($d0, 'Título que ve Google') !== false && strpos($d0, 'lo comparten 2 páginas') !== false);
 $check('duplicate description finds the pair', 2, $byCode['description_duplicate']['count']);
 $check('title too long flagged', true, in_array('#3 Brother XL', array_column($byCode['title_length']['items'], 'label'), true));
 $check('thin product is #2', ['#2 Singer 4423'], array_column($byCode['product_thin_content']['items'], 'label'));

@@ -37,6 +37,8 @@ require_once __DIR__ . '/classes/SchemaCleaner.php';
 require_once __DIR__ . '/classes/FindingState.php';
 require_once __DIR__ . '/classes/AuditHistory.php';
 require_once __DIR__ . '/classes/ClickAlert.php';
+require_once __DIR__ . '/classes/PositionTracker.php';
+require_once __DIR__ . '/classes/ChangeImpact.php';
 
 class Gsc_Sync extends Module
 {
@@ -45,13 +47,13 @@ class Gsc_Sync extends Module
         'actionObjectCategoryAddAfter', 'actionObjectCategoryUpdateAfter',
         'actionObjectCmsAddAfter', 'actionObjectCmsUpdateAfter',
     ];
-    const CONFIG = ['GSC_SITE_URL', 'GSC_SITEMAP_URL', 'GSC_SA_JSON', 'GSC_MIN_INTERVAL', 'GSC_LAST_SITEMAP', 'GSC_SD_AUTO', 'GSC_SCAN', 'GSC_PSI_KEY', 'GSC_CRON_TOKEN', 'GSC_REPORT_EMAIL', 'GSC_LAST_CRON', 'GSC_SD_TYPES', 'GSC_ORG', 'GSC_CONN_OK', 'GSC_SD_REPLACE', 'GSC_STATES', 'GSC_HISTORY', 'GSC_ALERT_DROP', 'GSC_ALERT'];
+    const CONFIG = ['GSC_SITE_URL', 'GSC_SITEMAP_URL', 'GSC_SA_JSON', 'GSC_MIN_INTERVAL', 'GSC_LAST_SITEMAP', 'GSC_SD_AUTO', 'GSC_SCAN', 'GSC_PSI_KEY', 'GSC_CRON_TOKEN', 'GSC_REPORT_EMAIL', 'GSC_LAST_CRON', 'GSC_SD_TYPES', 'GSC_ORG', 'GSC_CONN_OK', 'GSC_SD_REPLACE', 'GSC_STATES', 'GSC_HISTORY', 'GSC_ALERT_DROP', 'GSC_ALERT', 'GSC_POS', 'GSC_IMPACT'];
 
     public function __construct()
     {
         $this->name = 'gsc_sync';
         $this->tab = 'seo';
-        $this->version = '1.9.0';
+        $this->version = '1.10.0';
         $this->author = 'Dynamic';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.8', 'max' => '9.99.99'];
@@ -140,6 +142,9 @@ class Gsc_Sync extends Module
         } elseif (Tools::isSubmit('fix_save')) {
             $notice = $this->saveFix();
             $tab = Tools::getValue('back') === 'gsc' ? 'gsc' : 'audit';
+        } elseif (Tools::isSubmit('impact_run')) {
+            $notice = $this->measureImpact();
+            $tab = 'audit';
         } elseif (Tools::isSubmit('finding_state')) {
             $this->saveFindingState((string) Tools::getValue('finding_code'), (string) Tools::getValue('finding_state'));
             $tab = 'audit';
@@ -255,10 +260,17 @@ class Gsc_Sync extends Module
         }
         $names = ['product' => 'Producto', 'category' => 'Categoría', 'cms' => 'Página'];
         $short = function (string $s) { return $this->h(mb_strlen($s) > 70 ? mb_substr($s, 0, 70) . '…' : $s); };
-        $html = '<div class="panel"><h3>Cambios aplicados desde el análisis</h3><table class="table"><thead><tr><th>Fecha</th><th>Página</th><th>Campo</th><th>Antes</th><th>Ahora</th><th></th></tr></thead><tbody>';
+        $impact = json_decode((string) Configuration::get('GSC_IMPACT'), true) ?: [];
+        $verdictChip = ['better' => ['Mejora', '#dcfce7', '#15803d'], 'worse' => ['Empeora', '#fee2e2', '#b91c1c'], 'same' => ['Sin cambio', '#f3f4f6', '#4b5563'], 'little' => ['Pocos datos', '#fef3c7', '#b45309']];
+        $html = '<div class="panel"><h3>Cambios aplicados desde el análisis</h3>'
+            . ($this->isConfigured() ? '<form method="post" action="' . $this->h($action) . '" style="margin:0 0 10px"><button class="btn btn-default btn-sm" name="impact_run" value="1">Medir el resultado de los cambios</button> '
+                . '<span class="text-muted" style="font-size:12px">Compara los clics de cada página antes y después del cambio (hace falta que hayan pasado al menos 2 semanas).</span></form>' : '')
+            . '<table class="table"><thead><tr><th>Fecha</th><th>Página</th><th>Campo</th><th>Antes</th><th>Ahora</th><th>Resultado en Google</th><th></th></tr></thead><tbody>';
         foreach ($rows as $r) {
             $html .= '<tr><td>' . $this->h((string) $r['date_add']) . '</td><td>' . ($names[$r['type']] ?? '') . ' #' . (int) $r['id_object'] . '</td>'
                 . '<td>' . ($r['field'] === 'meta_title' ? 'Título SEO' : 'Meta descripción') . '</td><td>' . $short((string) $r['old_value']) . '</td><td>' . $short((string) $r['new_value']) . '</td><td>'
+                . (isset($impact[$r['id_fix']]) ? '<span class="gsd-chip" style="background:' . $verdictChip[$impact[$r['id_fix']]['v']][1] . ';color:' . $verdictChip[$impact[$r['id_fix']]['v']][2] . '">' . $verdictChip[$impact[$r['id_fix']]['v']][0] . '</span> <span class="text-muted" style="font-size:11px">' . $this->h((string) $impact[$r['id_fix']]['text']) . '</span>' : '<span class="text-muted">–</span>')
+                . '</td><td>'
                 . ((int) $r['undone'] ? '<span class="text-muted">Deshecho</span>'
                     : '<form method="post" action="' . $this->h($action) . '" style="margin:0"><button class="btn btn-default btn-sm" name="fix_undo" value="' . (int) $r['id_fix'] . '">Deshacer</button></form>')
                 . '</td></tr>';
@@ -387,9 +399,26 @@ class Gsc_Sync extends Module
             . '<button class="btn btn-default" name="idx_run" value="1" title="Pregunta a Google si sus páginas clave están indexadas">Comprobar indexación</button> '
             . '<span class="text-muted" style="font-size:12px">' . ($connected ? 'Conectado a ' . $this->h((string) Configuration::get('GSC_SITE_URL')) : 'Sin conexión: configúrala en «Ajustes».') . '</span></form>';
         $findings = $this->pick($report, ['gsc_', 'idx_'], true);
-        return $form . SeoReportView::renderGsc($report['gsc'] ?? null, (string) ($report['gsc_error'] ?? ''))
+        return $form . $this->positionsPanel() . SeoReportView::renderGsc($report['gsc'] ?? null, (string) ($report['gsc_error'] ?? ''))
             . ($findings ? '<h4 style="margin:18px 0 8px">Recomendaciones de contenido e indexación</h4>' . SeoReportView::findings($findings, $action, 'gsc')
                 : ($report && $connected ? '<div class="alert alert-success">Sin recomendaciones nuevas con los datos actuales.</div>' : ''));
+    }
+
+    /** Position of the queries that bring most clicks, compared with the previous audit. */
+    private function positionsPanel(): string
+    {
+        $rows = PositionTracker::compare(PositionTracker::parse((string) Configuration::get('GSC_POS')));
+        if (!$rows) {
+            return '';
+        }
+        $icon = ['up' => '<b style="color:#16a34a">▲ sube</b>', 'down' => '<b style="color:#dc2626">▼ baja</b>', 'same' => '<span class="text-muted">= igual</span>', 'new' => '<span class="gsd-chip" style="background:#dbeafe;color:#1d4ed8">nueva</span>'];
+        $html = '<div class="panel"><h3>Posiciones de tus búsquedas principales</h3><p class="text-muted" style="font-size:12px">Posición media en Google (1 = primer resultado) comparada con el análisis anterior. Se guarda una foto en cada análisis.</p>'
+            . '<table class="table gsd-hist"><thead><tr><th>Búsqueda</th><th>Posición</th><th>Antes</th><th></th><th>Clics</th></tr></thead><tbody>';
+        foreach (array_slice($rows, 0, 15) as $r) {
+            $html .= '<tr><td>' . $this->h($r['query']) . '</td><td><b>' . number_format($r['pos'], 1, ',', '') . '</b></td><td>' . ($r['prev'] === null ? '–' : number_format($r['prev'], 1, ',', ''))
+                . '</td><td>' . $icon[$r['state']] . ($r['state'] === 'up' || $r['state'] === 'down' ? ' ' . number_format(abs($r['change']), 1, ',', '') : '') . '</td><td>' . (int) $r['clicks'] . '</td></tr>';
+        }
+        return $html . '</tbody></table></div>';
     }
 
     private function saveSettings(): string
@@ -483,6 +512,63 @@ class Gsc_Sync extends Module
         return $report;
     }
 
+    /** Search Console totals of one page between two dates. */
+    private function pageTotals(string $site, string $url, string $from, string $to): array
+    {
+        $r = $this->client()->searchAnalytics($site, ['startDate' => $from, 'endDate' => $to,
+            'dimensionFilterGroups' => [['filters' => [['dimension' => 'page', 'operator' => 'equals', 'expression' => $url]]]]])[0] ?? null;
+        return $r ? ['clicks' => (int) $r['clicks'], 'impressions' => (int) $r['impressions'], 'position' => (float) $r['position']] : ['clicks' => 0, 'impressions' => 0, 'position' => 0.0];
+    }
+
+    private function objectUrl(string $type, int $id): string
+    {
+        $lang = (int) Configuration::get('PS_LANG_DEFAULT');
+        $link = $this->context->link;
+        if ($type === 'product') {
+            return (string) $link->getProductLink($id, null, null, null, $lang);
+        }
+        return (string) ($type === 'category' ? $link->getCategoryLink($id, null, $lang) : $link->getCMSLink($id, null, null, $lang));
+    }
+
+    /** Compares, for each applied change, the clicks of its page before and after (max 10 pages per click, to keep within Google's quota). */
+    private function measureImpact(): string
+    {
+        if (!$this->isConfigured()) {
+            return '<div class="alert alert-warning">Conecta Search Console primero (pestaña Ajustes).</div>';
+        }
+        $site = (string) Configuration::get('GSC_SITE_URL');
+        $store = json_decode((string) Configuration::get('GSC_IMPACT'), true) ?: [];
+        $done = $waiting = 0;
+        try {
+            foreach ($this->fixEditor()->history(30) as $r) {
+                $id = (int) $r['id_fix'];
+                if ((int) $r['undone'] || (isset($store[$id]) && ($store[$id]['len'] ?? 0) >= ChangeImpact::MAX_WINDOW)) {
+                    continue;
+                }
+                $w = ChangeImpact::windows((int) strtotime((string) $r['date_add']), time());
+                if (!$w) {
+                    $waiting++;
+                    continue;
+                }
+                if ($done >= 10) {
+                    break;
+                }
+                $url = $this->objectUrl((string) $r['type'], (int) $r['id_object']);
+                if ($url === '') {
+                    continue;
+                }
+                [$v, $text] = ChangeImpact::verdict($this->pageTotals($site, $url, $w[0], $w[1]), $this->pageTotals($site, $url, $w[2], $w[3]));
+                $store[$id] = ['v' => $v, 'text' => $text, 'len' => $w[4]];
+                $done++;
+            }
+        } catch (Throwable $e) {
+            Configuration::updateValue('GSC_IMPACT', json_encode($store, JSON_UNESCAPED_UNICODE));
+            return '<div class="alert alert-danger">Google no respondió: ' . $this->h($e->getMessage()) . '</div>';
+        }
+        Configuration::updateValue('GSC_IMPACT', json_encode($store, JSON_UNESCAPED_UNICODE));
+        return '<div class="alert alert-info">Medidos ' . $done . ' cambio(s).' . ($waiting ? ' ' . $waiting . ' son demasiado recientes (hacen falta 14 días).' : '') . '</div>';
+    }
+
     private function states(): array
     {
         return FindingState::parse((string) Configuration::get('GSC_STATES'));
@@ -501,6 +587,9 @@ class Gsc_Sync extends Module
         Configuration::updateValue('GSC_STATES', json_encode($states));
         $hist = AuditHistory::append(AuditHistory::parse((string) Configuration::get('GSC_HISTORY')), AuditHistory::entry($report, $solved));
         Configuration::updateValue('GSC_HISTORY', json_encode($hist));
+        if (!empty($report['gsc']['tracked'])) {
+            Configuration::updateValue('GSC_POS', json_encode(PositionTracker::append(PositionTracker::parse((string) Configuration::get('GSC_POS')), $report['gsc']['tracked'], $time), JSON_UNESCAPED_UNICODE));
+        }
         $alert = ClickAlert::check($hist, ClickAlert::threshold(Configuration::get('GSC_ALERT_DROP')));
         Configuration::updateValue('GSC_ALERT', $alert ? json_encode(['t' => time(), 'msg' => $alert[0]], JSON_UNESCAPED_UNICODE) : '');
     }

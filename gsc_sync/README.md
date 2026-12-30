@@ -105,3 +105,9 @@ automático, estrellas de valoración desde un módulo de opiniones y feed para 
 - La tarea (cron) del «Informe semanal» ahora hace siempre un análisis completo (alimenta el historial), aunque no haya email. Con email envía además el resumen.
 - Si los clics de 28 días bajan más del porcentaje elegido (30 % por defecto, 0 = nunca; mínimo 50 clics para evitar ruido) respecto al análisis anterior, se muestra un aviso rojo en Resumen y Auditoría y, con email, se envía un correo aparte.
 - El panel indica cuándo se ejecutó por última vez el cron y avisa si pasaron más de 9 días.
+
+## 1.10.0: posiciones, resultado de los cambios y duplicados explicados
+
+- Pestaña «Search Console»: tabla con la posición media de tus 25 búsquedas con más clics y su subida/bajada respecto al análisis anterior (una foto por análisis, últimas 10).
+- «Medir el resultado de los cambios» (en Auditoría): para cada título/descripción cambiado desde el módulo compara los clics, impresiones y posición de esa página antes y después (ventanas iguales de hasta 28 días; hacen falta 14). Máximo 10 páginas por pulsación.
+- «Páginas con el mismo título / misma descripción»: cada página muestra ahora el texto repetido y cuántas páginas lo comparten (se compara el título SEO, no el nombre).

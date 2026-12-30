@@ -181,4 +181,10 @@ $expect('an audit made after the mark that still finds it reopens it', $run([]),
 Configuration::$v['GSC_STATES'] = '';
 Configuration::$v['GSC_HISTORY'] = json_encode([['t' => time() - 86400, 'score' => 50, 'high' => 2, 'medium' => 1, 'low' => 0, 'clicks' => 10, 'impr' => 100, 'solved' => 0], ['t' => time(), 'score' => 61, 'high' => 1, 'medium' => 1, 'low' => 0, 'clicks' => 15, 'impr' => 120, 'solved' => 1]]);
 $expect('history shows the evolution and a sentence about it', $run([]), 'Evolución', 'subido 11 puntos', 'Resueltos');
+// ---- Positions and result of changes ---------------------------------------------------------------
+Configuration::$v['GSC_POS'] = json_encode([['t' => time() - 7 * 86400, 'q' => ['maquina singer' => [9.4, 30]]], ['t' => time(), 'q' => ['maquina singer' => [6.1, 40]]]]);
+$expect('Search Console tab shows positions with the climb', $run([]), 'Posiciones de tus búsquedas principales', 'maquina singer', '▲ sube', '3,3');
+$saved = Configuration::$v; Configuration::$v['GSC_SITE_URL'] = '';
+$expect('measuring without a connection is explained', $run(['impact_run' => 1]), 'Conecta Search Console');
+Configuration::$v = $saved;
 echo $fails ? "\n$fails FAILED\n" : "\nAll passed\n";
