@@ -99,3 +99,9 @@ automático, estrellas de valoración desde un módulo de opiniones y feed para 
 - Cada problema de la auditoría se puede marcar «Ya lo he arreglado» (se oculta hasta el próximo análisis; si sigue ahí vuelve como «Reabierto») o «Ignorar» (se oculta hasta que lo reabras). Los ocultos están en listas plegables con botón «Reabrir». El resumen y «Qué hacer primero» no cuentan los ocultos.
 - Cada análisis guarda puntuación, problemas por prioridad, clics de 28 días y problemas resueltos (últimos 26). El panel «Evolución» lo resume en una frase.
 - Datos en los ajustes `GSC_STATES` y `GSC_HISTORY` (se crean vacíos; no hay tablas nuevas).
+
+## 1.9.0: análisis automático y alerta de tráfico
+
+- La tarea (cron) del «Informe semanal» ahora hace siempre un análisis completo (alimenta el historial), aunque no haya email. Con email envía además el resumen.
+- Si los clics de 28 días bajan más del porcentaje elegido (30 % por defecto, 0 = nunca; mínimo 50 clics para evitar ruido) respecto al análisis anterior, se muestra un aviso rojo en Resumen y Auditoría y, con email, se envía un correo aparte.
+- El panel indica cuándo se ejecutó por última vez el cron y avisa si pasaron más de 9 días.

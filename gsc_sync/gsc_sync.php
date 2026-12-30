@@ -36,6 +36,7 @@ require_once __DIR__ . '/classes/SchemaAdvisor.php';
 require_once __DIR__ . '/classes/SchemaCleaner.php';
 require_once __DIR__ . '/classes/FindingState.php';
 require_once __DIR__ . '/classes/AuditHistory.php';
+require_once __DIR__ . '/classes/ClickAlert.php';
 
 class Gsc_Sync extends Module
 {
@@ -44,13 +45,13 @@ class Gsc_Sync extends Module
         'actionObjectCategoryAddAfter', 'actionObjectCategoryUpdateAfter',
         'actionObjectCmsAddAfter', 'actionObjectCmsUpdateAfter',
     ];
-    const CONFIG = ['GSC_SITE_URL', 'GSC_SITEMAP_URL', 'GSC_SA_JSON', 'GSC_MIN_INTERVAL', 'GSC_LAST_SITEMAP', 'GSC_SD_AUTO', 'GSC_SCAN', 'GSC_PSI_KEY', 'GSC_CRON_TOKEN', 'GSC_REPORT_EMAIL', 'GSC_LAST_CRON', 'GSC_SD_TYPES', 'GSC_ORG', 'GSC_CONN_OK', 'GSC_SD_REPLACE', 'GSC_STATES', 'GSC_HISTORY'];
+    const CONFIG = ['GSC_SITE_URL', 'GSC_SITEMAP_URL', 'GSC_SA_JSON', 'GSC_MIN_INTERVAL', 'GSC_LAST_SITEMAP', 'GSC_SD_AUTO', 'GSC_SCAN', 'GSC_PSI_KEY', 'GSC_CRON_TOKEN', 'GSC_REPORT_EMAIL', 'GSC_LAST_CRON', 'GSC_SD_TYPES', 'GSC_ORG', 'GSC_CONN_OK', 'GSC_SD_REPLACE', 'GSC_STATES', 'GSC_HISTORY', 'GSC_ALERT_DROP', 'GSC_ALERT'];
 
     public function __construct()
     {
         $this->name = 'gsc_sync';
         $this->tab = 'seo';
-        $this->version = '1.8.0';
+        $this->version = '1.9.0';
         $this->author = 'Dynamic';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.8', 'max' => '9.99.99'];
@@ -309,8 +310,8 @@ class Gsc_Sync extends Module
         $headerForm = '<form method="post" action="' . $this->h($action) . '" style="margin:0"><input type="hidden" name="sd_auto" value="' . (Configuration::get('GSC_SD_AUTO') ? 1 : 0) . '">'
             . '<button class="btn btn-primary" name="run_audit" value="1">Analizar ahora</button></form>';
         $tabs = [
-            'summary' => ['Resumen', DashboardView::overview($this->withoutClosed($report), $psi, $net), null],
-            'audit' => ['Auditoría', $this->auditPanel($action, $report, $auditFindings) . $this->historyPanel($action), $report ? count(FindingState::split($auditFindings, $this->states(), (int) strtotime((string) $report['generated']))['open']) : null],
+            'summary' => ['Resumen', $this->alertBanner() . DashboardView::overview($this->withoutClosed($report), $psi, $net), null],
+            'audit' => ['Auditoría', $this->alertBanner() . $this->auditPanel($action, $report, $auditFindings) . $this->historyPanel($action), $report ? count(FindingState::split($auditFindings, $this->states(), (int) strtotime((string) $report['generated']))['open']) : null],
             'gsc' => ['Search Console', $this->gscTab($action, $report), null],
             'schema' => ['Datos estructurados', $this->schemaTab($action, $report), count($this->pick($report, ['sd_'], true)) ?: null],
             'speed' => ['Velocidad', $this->speedPanel($action) . SeoReportView::findings($this->pick($report, ['psi_'], true)), null],
@@ -500,6 +501,16 @@ class Gsc_Sync extends Module
         Configuration::updateValue('GSC_STATES', json_encode($states));
         $hist = AuditHistory::append(AuditHistory::parse((string) Configuration::get('GSC_HISTORY')), AuditHistory::entry($report, $solved));
         Configuration::updateValue('GSC_HISTORY', json_encode($hist));
+        $alert = ClickAlert::check($hist, ClickAlert::threshold(Configuration::get('GSC_ALERT_DROP')));
+        Configuration::updateValue('GSC_ALERT', $alert ? json_encode(['t' => time(), 'msg' => $alert[0]], JSON_UNESCAPED_UNICODE) : '');
+    }
+
+    /** Red notice shown on top of the summary and the audit while the last audit detected a sharp drop of clicks. */
+    private function alertBanner(): string
+    {
+        $a = json_decode((string) Configuration::get('GSC_ALERT'), true);
+        return is_array($a) && !empty($a['msg'])
+            ? '<div class="alert alert-danger" style="margin-bottom:14px"><b>⚠ Alerta de tráfico</b> · ' . $this->h(date('d/m/Y', (int) $a['t'])) . '<br>' . $this->h((string) $a['msg']) . '</div>' : '';
     }
 
     /** Evolution of the score and clicks over the last audits. */
@@ -698,7 +709,8 @@ class Gsc_Sync extends Module
             return '<div class="alert alert-danger">El email no es válido.</div>';
         }
         Configuration::updateValue('GSC_REPORT_EMAIL', $email);
-        return '<div class="alert alert-success">' . ($email === '' ? 'Informe semanal desactivado.' : 'Destinatario guardado.') . '</div>';
+        Configuration::updateValue('GSC_ALERT_DROP', ClickAlert::threshold(Tools::getValue('alert_drop')));
+        return '<div class="alert alert-success">' . ($email === '' ? 'Sin destinatario: no se enviarán emails (el análisis automático sigue funcionando si tienes el cron).' : 'Guardado.') . '</div>';
     }
 
     private function sendDigestNow(): string
@@ -710,16 +722,33 @@ class Gsc_Sync extends Module
         }
     }
 
-    /** Audits, compares with the previous report and emails the summary. Called by the cron URL and the test button. */
+    /**
+     * Called by the hosting cron and by the «Enviar ahora» button. Always audits (so the history and the alert on drops of clicks work);
+     * emails the weekly summary only if there is a recipient.
+     */
     public function runScheduledReport(): string
     {
         $to = (string) Configuration::get('GSC_REPORT_EMAIL');
-        if ($to === '') {
-            return 'Sin destinatario: indica un email en el panel «Informe semanal».';
-        }
         $prev = $this->loadBlob(1);
         $report = $this->performAudit();
-        $d = DigestBuilder::build($report, $prev, (string) Configuration::get('PS_SHOP_NAME'), 'Módulos → SEOrganic en el panel de administración');
+        $msg = 'Análisis hecho (puntuación ' . $report['score'] . '/100).';
+        $alert = json_decode((string) Configuration::get('GSC_ALERT'), true);
+        $alerted = is_array($alert) && (int) ($alert['t'] ?? 0) >= time() - 60;
+        if ($to === '') {
+            return $msg . ($alerted ? ' ¡Alerta de tráfico!' : '') . ' No se envía email: indica un destinatario en «Informe semanal».';
+        }
+        $shop = (string) Configuration::get('PS_SHOP_NAME');
+        $where = 'Módulos → SEOrganic en el panel de administración';
+        if ($alerted) {
+            $this->sendMail('⚠ ' . $shop . ': bajada de clics en Google', '<p><b>' . $this->h((string) $alert['msg']) . '</b></p><p>' . $this->h($where) . '</p>', (string) $alert['msg'] . "\n" . $where, $to);
+        }
+        $d = DigestBuilder::build($report, $prev, $shop, $where);
+        $this->sendMail($d['subject'], $d['html'], $d['text'], $to);
+        return 'Informe enviado a ' . $to . ' (puntuación ' . $report['score'] . '/100)' . ($alerted ? ', con alerta de tráfico' : '') . '.';
+    }
+
+    private function sendMail(string $subject, string $html, string $text, string $to): void
+    {
         $lang = (int) Configuration::get('PS_LANG_DEFAULT');
         $dir = __DIR__ . '/mails/';
         $iso = (string) Language::getIsoById($lang);
@@ -729,12 +758,22 @@ class Gsc_Sync extends Module
                 @copy($dir . 'en/gsc_digest.' . $ext, $dir . $iso . '/gsc_digest.' . $ext);
             }
         }
-        $sent = Mail::Send($lang, 'gsc_digest', $d['subject'], ['{report}' => $d['html'], '{report_txt}' => $d['text']], $to,
+        $sent = Mail::Send($lang, 'gsc_digest', $subject, ['{report}' => $html, '{report_txt}' => $text], $to,
             null, null, null, null, null, $dir, false, (int) $this->context->shop->id);
         if (!$sent) {
             throw new RuntimeException('PrestaShop no pudo enviar el email: revisa la configuración de correo (Parámetros avanzados → E-mail).');
         }
-        return 'Informe enviado a ' . $to . ' (puntuación ' . $report['score'] . '/100).';
+    }
+
+    private function cronStatus(): string
+    {
+        $last = (int) Configuration::get('GSC_LAST_CRON');
+        if ($last <= 0) {
+            return '<div class="alert alert-warning" style="margin-top:12px">El análisis automático todavía no se ha ejecutado nunca: programa la tarea (cron) de abajo en tu hosting.</div>';
+        }
+        $late = time() - $last > 9 * 86400;
+        return '<div class="alert alert-' . ($late ? 'warning' : 'success') . '" style="margin-top:12px">Último análisis automático: ' . $this->h(date('d/m/Y H:i', $last))
+            . ($late ? ' · hace más de 9 días: revisa que la tarea (cron) siga activa.' : '.') . '</div>';
     }
 
     private function digestPanel(string $action): string
@@ -743,9 +782,11 @@ class Gsc_Sync extends Module
         return '<div class="panel"><h3>Informe semanal por email</h3>'
             . '<form method="post" action="' . $this->h($action) . '" class="form-inline">'
             . '<input class="form-control" style="width:280px" type="email" name="report_email" placeholder="tu@email.com" value="' . $this->h((string) Configuration::get('GSC_REPORT_EMAIL')) . '"> '
+            . '<span style="margin:0 6px">Avisarme si los clics bajan más de</span><input class="form-control" style="width:70px" type="number" min="0" max="90" name="alert_drop" value="' . ClickAlert::threshold(Configuration::get('GSC_ALERT_DROP')) . '"> % '
             . '<button class="btn btn-default" name="digest_save" value="1">Guardar</button> '
             . '<button class="btn btn-default" name="digest_send" value="1">Enviar ahora</button></form>'
-            . '<p class="text-muted" style="font-size:12px;margin-top:10px">Resume la puntuación, los problemas nuevos y resueltos y los clics de Search Console. Para que se envíe solo, programa una tarea (cron) en tu hosting, '
+            . $this->cronStatus()
+            . '<p class="text-muted" style="font-size:12px;margin-top:10px">Cada ejecución hace un análisis completo (queda en el historial) y, si hay destinatario, envía el resumen; si los clics de Google caen más del porcentaje indicado (0 = nunca) envía además un aviso. Resume la puntuación, los problemas nuevos y resueltos y los clics de Search Console. Para que se envíe solo, programa una tarea (cron) en tu hosting, '
             . 'por ejemplo cada lunes a las 8:00:</p>'
             . '<pre style="font-size:11px;white-space:pre-wrap">0 8 * * 1 curl -s "' . $this->h($url) . '" &gt; /dev/null</pre>'
             . '<p class="text-muted" style="font-size:12px">La dirección lleva un código secreto: no la compartas.</p></div>';

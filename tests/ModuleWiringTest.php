@@ -58,7 +58,7 @@ $check = strpos((string) Configuration::get('GSC_PSI_KEY'), 'enc1:') === 0 && st
 echo $check ? "ok:   psi key stored encrypted\n" : "FAIL: psi key not encrypted\n"; $fails += $check ? 0 : 1;
 $expect('speed panel says key saved', $run([]), 'Clave de API guardada');
 $expect('digest: bad email', $run(['digest_save' => 1, 'report_email' => 'nope']), 'El email no es válido');
-$expect('digest: save', $run(['digest_save' => 1, 'report_email' => 'a@b.es']), 'Destinatario guardado');
+$expect('digest: save', $run(['digest_save' => 1, 'report_email' => 'a@b.es']), 'Guardado');
 $expect('index check needs connection', $run(['idx_run' => 1]), 'configura la conexión');
 $expect('404 redirect: invalid target', $run(['r404_action' => 'redirect', 'r404_id' => 1, 'r404_target' => 'https://evil.com']), 'Destino no válido');
 $expect('404 redirect: valid', $run(['r404_action' => 'redirect', 'r404_id' => 1, 'r404_target' => '/maquinas', 'r404_code' => 301]), 'Redirección guardada');
@@ -78,7 +78,20 @@ $expect('weekly report sent', $out, 'Informe enviado a a@b.es');
 echo ($s && $s[1] === 'gsc_digest' && $s[4] === 'a@b.es' && strpos($s[3]['{report}'], '<h3') !== false && $s[12] === 1) ? "ok:   mail args (template, recipient, html, shop)\n" : "FAIL: mail args\n";
 echo (is_file(__DIR__ . '/../gsc_sync/mails/es/gsc_digest.html')) ? "ok:   template present for es\n" : "FAIL: template es\n";
 Configuration::$v['GSC_REPORT_EMAIL'] = '';
-$expect('no recipient => explained', $m->runScheduledReport(), 'Sin destinatario');
+$expect('no recipient: it still audits, and says no email is sent', $m->runScheduledReport(), 'Análisis hecho', 'No se envía email');
+// a sharp drop of clicks between two audits: red banner + extra email
+Configuration::$v['GSC_REPORT_EMAIL'] = 'a@b.es';
+Configuration::$v['GSC_HISTORY'] = json_encode([['t' => time() - 86400 * 7, 'score' => 70, 'high' => 0, 'medium' => 0, 'low' => 0, 'clicks' => 1000, 'impr' => 9000, 'solved' => 0]]);
+$m2 = new Gsc_Sync();
+$ref = new ReflectionMethod($m2, 'recordProgress'); $ref->setAccessible(true);
+$ref->invoke($m2, ['generated' => date('Y-m-d H:i'), 'score' => 65, 'findings' => [], 'gsc' => ['cur' => ['clicks' => 500, 'impressions' => 8000]]]);
+$expect('the dashboard warns about the drop of clicks', $run([]), 'Alerta de tráfico', 'bajado un 50 %');
+Configuration::$v['GSC_ALERT_DROP'] = 0;
+$ref->invoke($m2, ['generated' => date('Y-m-d H:i', time() + 120), 'score' => 65, 'findings' => [], 'gsc' => ['cur' => ['clicks' => 400, 'impressions' => 8000]]]);
+echo strpos($run([]), 'Alerta de tráfico') === false ? "ok:   threshold 0 turns the alert off\n" : "FAIL: alert not off\n"; $fails += strpos($run([]), 'Alerta de tráfico') === false ? 0 : 1;
+Configuration::$v['GSC_ALERT_DROP'] = ''; Configuration::$v['GSC_HISTORY'] = '';
+$expect('digest panel: threshold field and cron status', $run([]), 'Avisarme si los clics bajan', 'todavía no se ha ejecutado nunca');
+Configuration::$v['GSC_REPORT_EMAIL'] = '';
 
 // ---- Fix from the audit: draft, edit link, save, undo -------------------------------------------
 $seed = ['generated' => '2026-12-28 10:00', 'score' => 70, 'entities' => 1, 'pages_ok' => 1, 'gsc' => null, 'gsc_error' => 'not_configured', 'findings' => [
