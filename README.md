@@ -63,3 +63,9 @@ No comprobado: llamadas reales a Google (Search Console, PageSpeed), envío de e
 
 - Cada URL 404 de la auditoría tiene su campo de destino y los botones Redirigir (301), Eliminada (410) e Ignorar, sin cambiar de pestaña.
 - La lista de 404 del análisis guardado se sincroniza con el Monitor: lo que ya redirigiste o ignoraste desaparece al momento, sin volver a analizar. Antes seguía apareciendo hasta el siguiente análisis.
+
+## 1.14.4 — te quedas donde hiciste el cambio
+
+- Al guardar (texto, redirección, alt…) la página se recarga, pero vuelve a la misma pestaña, deja desplegado el mismo problema y te lleva a la zona donde estabas. Además muestra el resultado («Guardado…») en un aviso flotante abajo, sin tener que subir.
+- Las propuestas de título ya no añaden «| Nombre de la tienda» y las de descripción ya no terminan con «Descúbrelo en …»: gastaban caracteres y muchas plantillas ya añaden el nombre solas.
+- Los consejos del editor explican la razón SEO de cada punto (clics, peso de las palabras, búsqueda real) y, cuando se conoce la búsqueda de Search Console, piden incluirla. Se quitó la frase de relleno «Consulta características y precio»: si la ficha no tiene texto, la propuesta queda corta y el consejo lo avisa en vez de inventar.

@@ -15,7 +15,7 @@ $t('missingTokens ignores accents and stopwords', GscRules::missingTokens('máqu
 
 // title
 $title = FixAdvisor::title($row, 'Mi Tienda');
-$t('title keeps the name and adds the shop when it fits', $title === 'Singer 14SH654 Overlock | Mi Tienda', $title);
+$t('title is the page name, without the shop name', $title === 'Singer 14SH654 Overlock', $title);
 $title = FixAdvisor::title($row, 'Mi Tienda', 'remalladora singer');
 $t('title adds only the missing search words', strpos($title, 'Remalladora Singer 14SH654') === 0 && mb_strlen($title) <= 60, $title);
 $t('title never exceeds 60', mb_strlen(FixAdvisor::title(['name' => str_repeat('Máquina de coser ', 10)], 'Tienda')) <= 60);
@@ -24,9 +24,9 @@ $t('title never exceeds 60', mb_strlen(FixAdvisor::title(['name' => str_repeat('
 $d = FixAdvisor::description($row, 'Mi Tienda');
 $t('description starts with what the page is and uses its text, plain', strpos($d, 'Singer 14SH654 Overlock: remalladora de 4 hilos') === 0 && strpos($d, '<') === false, $d);
 $t('description length 70-155', mb_strlen($d) >= 70 && mb_strlen($d) <= 155, (string) mb_strlen($d) . ' ' . $d);
-$t('description mentions the shop', strpos($d, 'Mi Tienda') !== false, $d);
+$t('description does not spend characters on the shop name', strpos($d, 'Mi Tienda') === false, $d);
 $d = FixAdvisor::description(['name' => 'Aguja', 'short' => '', 'long' => ''], 'T');
-$t('description with no text still reaches 70', mb_strlen($d) >= 70 || strpos($d, 'Consulta características') !== false, $d);
+$t('description with no text is not padded with filler', strpos($d, 'Consulta características') === false && $d !== '', $d);
 $d = FixAdvisor::description($row, 'Mi Tienda', 'bordadora');
 $t('description covers the search when missing', stripos($d, 'Bordadora:') === 0, $d);
 
@@ -38,7 +38,7 @@ $tp = $p['tips']; $texts = implode(' ', array_column($tp, 1));
 $t('the editor gets a checklist of recommendations', count($tp) >= 5 && strpos($texts, 'Entre 70 y 155 caracteres') !== false && strpos($texts, 'beneficio real') !== false && strpos($texts, 'Título de 20 a 60') !== false);
 $t('the checklist ticks what the draft already meets', in_array(true, array_column($tp, 0), true) && in_array(false, array_column($tp, 0), true));
 $p = FixAdvisor::propose('title_length', ['name' => 'X', 'meta_title' => 'Corto', 'meta_description' => 'Ya hay una', 'short' => '', 'long' => ''], ['shop' => 'Mi Tienda']);
-$t('title finding leaves the description alone', $p['meta_description'] === 'Ya hay una' && $p['meta_title'] === 'X | Mi Tienda');
+$t('title finding leaves the description alone', $p['meta_description'] === 'Ya hay una' && $p['meta_title'] === 'X');
 $p = FixAdvisor::propose('gsc_low_ctr', $row, ['shop' => 'Mi Tienda', 'query' => 'remalladora']);
 $t('low CTR drafts both fields and explains', $p['meta_title'] !== '' && $p['meta_description'] !== '' && strpos($p['why'], 'remalladora') !== false);
 $t('duplicate title explains how to differentiate', strpos(FixAdvisor::propose('title_duplicate', $row, ['shop' => ''])['why'], 'modelo') !== false);
