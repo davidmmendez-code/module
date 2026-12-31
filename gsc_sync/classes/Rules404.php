@@ -72,7 +72,7 @@ class Rules404
             if (!empty($r['external_ref']) && $r['referer'] !== '') {
                 $label .= ' · enlace desde ' . (parse_url($r['referer'], PHP_URL_HOST) ?: $r['referer']);
             }
-            return ['label' => $label, 'url' => rtrim($baseUrl, '/') . $r['path']];
+            return ['label' => $label, 'url' => rtrim($baseUrl, '/') . $r['path'], 'r404' => (int) ($r['id_404'] ?? 0)];
         }, $rows);
         $f = SeoFinding::make('404_pending', $external ? 'high' : 'medium', 'Páginas que dan error 404 y reciben visitas',
             'Cada visita a una página inexistente es un cliente que se va, y si otra web enlaza a esa URL pierdes el posicionamiento que ese enlace te daba.'

@@ -93,7 +93,7 @@ class SeoReportView
             $key = ($it['url'] ?? '') !== '' && isset($it['detail']) ? $it['url'] : 'i' . count($groups);
             if (!isset($groups[$key])) {
                 $groups[$key] = ['title' => (string) ($it['page_label'] ?? $it['label']), 'url' => (string) ($it['url'] ?? ''), 'lines' => [],
-                    'edit_url' => (string) ($it['edit_url'] ?? ''), 'fix' => $it['fix'] ?? null, 'text' => $it['text'] ?? null];
+                    'edit_url' => (string) ($it['edit_url'] ?? ''), 'fix' => $it['fix'] ?? null, 'text' => $it['text'] ?? null, 'r404' => (int) ($it['r404'] ?? 0)];
             }
             if (isset($it['detail'])) {
                 $groups[$key]['lines'][] = (string) $it['detail'];
@@ -120,6 +120,16 @@ class SeoReportView
     {
         $links = $g['edit_url'] !== '' ? '<a class="gsd-act" href="' . self::h($g['edit_url']) . '" target="_blank" rel="noopener">Editar en PrestaShop ↗</a>' : '';
         $fix = $g['fix'];
+        if (!empty($g['r404']) && $action !== '') {
+            $f = function (string $do, string $label, string $cls) use ($g, $action, $back) {
+                return '<form method="post" action="' . self::h($action) . '" style="display:inline"><input type="hidden" name="r404_id" value="' . (int) $g['r404'] . '"><input type="hidden" name="gsd_back" value="' . self::h($back) . '">'
+                    . '<button class="btn ' . $cls . ' btn-sm" name="r404_action" value="' . $do . '">' . $label . '</button></form> ';
+            };
+            return '<div class="gsd-ra"><form method="post" action="' . self::h($action) . '" style="display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center"><input type="hidden" name="r404_id" value="' . (int) $g['r404'] . '"><input type="hidden" name="gsd_back" value="' . self::h($back) . '">'
+                . '<input class="form-control" style="width:280px;display:inline-block" name="r404_target" placeholder="Destino: /categoria o URL de tu tienda">'
+                . '<button class="btn btn-primary btn-sm" name="r404_action" value="redirect">Redirigir (301)</button></form> '
+                . $f('gone', 'Eliminada (410)', 'btn-default') . $f('ignore', 'Ignorar', 'btn-default') . '</div>';
+        }
         if (!empty($g['text']) && $action !== '') {
             $x = $g['text'];
             $now = trim(strip_tags((string) $x['current']));
@@ -214,7 +224,7 @@ class SeoReportView
                         $html .= '<div class="gsd-rl">' . self::h($l) . '</div>';
                     }
                     $html .= self::editor($g, $action, $back);
-                    if ($action !== '' && $g['fix'] === null && empty($g['text']) && $g['edit_url'] === '' && FixAdvisor::editable((string) ($x['code'] ?? ''))) {
+                    if ($action !== '' && $g['fix'] === null && empty($g['text']) && $g['edit_url'] === '' && FixAdvisor::editable((string) ($x['code'] ?? '')) && empty($g['r404'])) {
                         $html .= '<div class="gsd-ra"><span class="gsd-k">No se puede editar desde aquí: no es un producto, una categoría ni una página de contenido de PrestaShop (por ejemplo la portada, una marca o una dirección con filtros). Ábrela con el enlace ↗ y cámbiala en PrestaShop.</span></div>';
                     }
                     $html .= '</div>';

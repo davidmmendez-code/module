@@ -58,3 +58,8 @@ El módulo se instaló en un PrestaShop 8.2.3 con base de datos MariaDB y se us�
 Comprobado en real: instalación, tablas y hooks, auditoría, guardar y deshacer títulos y descripciones, texto de categoría (con bloqueo de marcas `[COMPLETAR]` y limpieza de `<script>`), alt de imágenes y deshacer, captura de 404, redirección 301 en la tienda, redirección al borrar un producto, cron con token, y el marcado schema en la ficha de producto.
 
 No comprobado: llamadas reales a Google (Search Console, PageSpeed), envío de email, PrestaShop 9 y 1.7.8.
+
+## 1.14.3 — los 404 de la auditoría se pueden resolver ahí mismo
+
+- Cada URL 404 de la auditoría tiene su campo de destino y los botones Redirigir (301), Eliminada (410) e Ignorar, sin cambiar de pestaña.
+- La lista de 404 del análisis guardado se sincroniza con el Monitor: lo que ya redirigiste o ignoraste desaparece al momento, sin volver a analizar. Antes seguía apareciendo hasta el siguiente análisis.

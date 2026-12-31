@@ -56,7 +56,7 @@ class Gsc_Sync extends Module
     {
         $this->name = 'gsc_sync';
         $this->tab = 'seo';
-        $this->version = '1.14.2';
+        $this->version = '1.14.3';
         $this->author = 'Dynamic';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.8', 'max' => '9.99.99'];
@@ -124,7 +124,7 @@ class Gsc_Sync extends Module
             $tab = '404';
         } elseif (Tools::isSubmit('r404_action')) {
             $notice = $this->handle404Action();
-            $tab = '404';
+            $tab = Tools::getValue('gsd_back') === 'audit' ? 'audit' : '404';
         } elseif (Tools::isSubmit('save_psi_key')) {
             $notice = $this->savePsiKey();
             $tab = 'speed';
@@ -165,6 +165,7 @@ class Gsc_Sync extends Module
             $notice = $this->undoFix();
             $tab = 'audit';
         }
+        $this->refresh404Finding();
         $baseUrl = $this->context->link->getAdminLink('AdminModules', true, [], ['configure' => $this->name]);
         return $notice . $this->dashboard($baseUrl, $tab);
     }
@@ -737,6 +738,42 @@ class Gsc_Sync extends Module
         }
         return '<div class="panel"><h3>Evolución</h3><p>' . $this->h(AuditHistory::summary($hist)) . '</p><table class="table gsd-hist"><thead><tr><th>Análisis</th><th>Puntuación</th><th>Alta</th><th>Media</th><th>Baja</th><th>Clics 28 días</th><th>Resueltos</th></tr></thead><tbody>'
             . $rows . '</tbody></table></div>';
+    }
+
+    /** The stored analysis is a snapshot: keep its 404 list in step with the monitor so solved URLs disappear at once. */
+    private function refresh404Finding(): void
+    {
+        try {
+            $report = $this->loadBlob(1);
+            if (!$report || !isset($report['findings']) || !is_array($report['findings'])) {
+                return;
+            }
+            $fresh = Rules404::finding(Monitor404::pending(50), $this->context->link->getBaseLink());
+            $out = [];
+            $changed = false;
+            foreach ($report['findings'] as $f) {
+                if (($f['code'] ?? '') === '404_pending') {
+                    $changed = true;
+                    if ($fresh) {
+                        $fresh['reopened'] = $f['reopened'] ?? null;
+                        $out[] = $fresh;
+                        $fresh = null;
+                    }
+                    continue;
+                }
+                $out[] = $f;
+            }
+            if ($fresh) {
+                $out[] = $fresh;
+                $changed = true;
+            }
+            if ($changed) {
+                $report['findings'] = $out;
+                $this->saveBlob(1, $report);
+            }
+        } catch (Throwable $e) {
+            error_log('SEOrganic refresh 404: ' . $e->getMessage());
+        }
     }
 
     private function saveBlob(int $id, array $data): void
