@@ -109,7 +109,7 @@ $seed = ['generated' => '2026-12-28 10:00', 'score' => 70, 'entities' => 1, 'pag
 Db::$blobs[1] = json_encode($seed);
 $page = $run([]);
 $expect('audit tab: edit link to the back office (first route that exists)', $page, 'Editar en PrestaShop', 'admin/sf/admin_product_form/7');
-$expect('audit tab: draft with the page text and the shop name', $page, 'Ver propuesta y editar', 'Singer 14SH654 Overlock: remalladora de 4 hilos con arrastre diferencial', 'Descúbrelo en Mi Tienda.');
+$expect('audit tab: draft with the page text', $page, 'Ver propuesta y editar', 'Singer 14SH654 Overlock: remalladora de 4 hilos con arrastre diferencial');
 $expect('audit tab: the editor shows the recommendations checklist, a title for pages without one and the live preview', $page, 'Qué conviene hacer', 'Entre 70 y 155 caracteres', 'name="fix_title" maxlength="255" value="Singer 14SH654 Overlock', 'gsd-serp', 'name="fix_desc"');
 echo substr_count($page, 'name="fix_title"') === 1 ? "ok:   only the text finding gets an editor (images finding: link only)\n" : "FAIL: editor count\n"; $fails += substr_count($page, 'name="fix_title"') === 1 ? 0 : 1;
 

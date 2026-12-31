@@ -64,10 +64,7 @@ class FixAdvisor
                 $base = self::upperFirst(implode(' ', $missing)) . ' ' . $base;
             }
         }
-        $suffix = $shop !== '' ? ' | ' . $shop : '';
-        if (mb_strlen($base . $suffix) <= self::TITLE_MAX) {
-            return $base . $suffix;
-        }
+        // No shop name: it spends characters and most themes already add it to the title.
         if (mb_strlen($base) <= self::TITLE_MAX) {
             return $base;
         }
@@ -92,13 +89,6 @@ class FixAdvisor
         }
         if ($query !== '' && GscRules::missingTokens($query, $d . ' ' . $name)) {
             $d = self::upperFirst($query) . ': ' . $d;
-        }
-        $cta = $shop !== '' ? ' Descúbrelo en ' . $shop . '.' : '';
-        if ($cta !== '' && mb_strlen($d . $cta) <= self::DESC_MAX) {
-            $d .= $cta;
-        }
-        if (mb_strlen($d) < self::DESC_MIN && mb_strlen($d . ' Consulta características y precio.') <= self::DESC_MAX) {
-            $d .= ' Consulta características y precio.';
         }
         return self::clip($d, self::DESC_MAX);
     }
@@ -135,31 +125,35 @@ class FixAdvisor
             $title = self::title($row, $shop, $query);
             $why[] = 'Esta página no tiene título SEO propio y Google usa su nombre: te propongo uno (si no lo quieres, bórralo y se seguirá usando el nombre).';
         }
-        return ['meta_title' => $title, 'meta_description' => $desc, 'why' => implode(' ', $why), 'tips' => self::tips($code, $row, $title, $desc, $shop)];
+        return ['meta_title' => $title, 'meta_description' => $desc, 'why' => implode(' ', $why), 'tips' => self::tips($code, $row, $title, $desc, $shop, $query)];
     }
 
     /**
      * Checklist for the person editing: what a good text needs, and whether the draft already does it.
      * @return array [[bool done, string text]]
      */
-    public static function tips(string $code, array $row, string $title, string $desc, string $shop = ''): array
+    public static function tips(string $code, array $row, string $title, string $desc, string $shop = '', string $query = ''): array
     {
         $name = self::clean((string) $row['name']);
         $head = implode(' ', array_slice(preg_split('/\s+/u', $name, -1, PREG_SPLIT_NO_EMPTY), 0, 2));
         $has = function (string $text) use ($head) { return $head !== '' && mb_stripos($text, $head) !== false; };
         $out = [];
+        if ($query !== '') {
+            $both = $title . ' ' . $desc;
+            $out[] = [!GscRules::missingTokens($query, $both), 'Incluye la búsqueda real «' . $query . '»: Google resalta en negrita lo que coincide con lo que escribió el usuario y eso sube los clics.'];
+        }
         if (in_array($code, self::DESC_CODES, true)) {
             $n = mb_strlen($desc);
             $out[] = [$n >= self::DESC_MIN && $n <= self::DESC_MAX, 'Entre ' . self::DESC_MIN . ' y ' . self::DESC_MAX . ' caracteres (ahora ' . $n . '): más corta desaprovecha el espacio, más larga Google la corta.'];
-            $out[] = [$has($desc), 'Menciona qué es la página («' . $head . '…») para que quien busca lo reconozca en el resultado.'];
-            $out[] = [(bool) preg_match('/\d/', $desc), 'Si puedes, añade un dato concreto (modelo, medida, cantidad, precio desde…).'];
-            $out[] = [false, 'Añade un beneficio real que puedas cumplir (envío, garantía, asesoramiento). Solo si es cierto: aquí no puedo saberlo.'];
-            $out[] = [(bool) preg_match('/(descubre|compra|consulta|pide|elige|ver|conoce)/iu', $desc), 'Termina invitando a actuar (descubre, compra, consulta…).'];
+            $out[] = [$has($desc), 'Di qué es la página («' . $head . '…»): quien busca confirma que es lo que quería y Google la relaciona mejor con esa búsqueda.'];
+            $out[] = [(bool) preg_match('/\d/', $desc), 'Un dato concreto (modelo, medida, cantidad, precio desde…) destaca entre resultados parecidos y atrae más clics.'];
+            $out[] = [false, 'Un beneficio real que puedas cumplir (envío, garantía, asesoramiento) mejora el porcentaje de clics. Solo si es cierto: aquí no puedo saberlo.'];
+            $out[] = [(bool) preg_match('/(descubre|compra|consulta|pide|elige|ver|conoce)/iu', $desc), 'Una llamada a la acción (descubre, compra, consulta…) anima a pulsar: más clics con la misma posición.'];
         }
         if (in_array($code, self::TITLE_CODES, true) || trim($title) !== '') {
             $n = mb_strlen($title);
             $out[] = [$n >= 20 && $n <= self::TITLE_MAX, 'Título de 20 a ' . self::TITLE_MAX . ' caracteres (ahora ' . $n . '): si pasa de ' . self::TITLE_MAX . ' Google lo corta.'];
-            $out[] = [$has($title), 'Empieza por el nombre o modelo, lo más importante al principio.'];
+            $out[] = [$has($title), 'La palabra que más buscan, al principio: Google da más peso al inicio del título y es lo último que corta.'];
             if ($code === 'title_duplicate') {
                 $out[] = [false, 'Debe diferenciarse del de las otras páginas: añade tamaño, color, referencia o capacidad.'];
             }
