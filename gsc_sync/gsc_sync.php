@@ -56,7 +56,7 @@ class Gsc_Sync extends Module
     {
         $this->name = 'gsc_sync';
         $this->tab = 'seo';
-        $this->version = '1.14.1';
+        $this->version = '1.14.2';
         $this->author = 'Dynamic';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.8', 'max' => '9.99.99'];
@@ -117,7 +117,7 @@ class Gsc_Sync extends Module
             $tab = 'settings';
         } elseif (Tools::isSubmit('run_audit')) {
             $notice = $this->runAudit();
-            $tab = Tools::getValue('back') === 'gsc' ? 'gsc' : 'audit';
+            $tab = Tools::getValue('gsd_back') === 'gsc' ? 'gsc' : 'audit';
         } elseif (Tools::isSubmit('r404_auto_save')) {
             Configuration::updateValue('GSC_AUTO_REDIR', Tools::getValue('r404_auto') ? 1 : 0);
             $notice = '<div class="alert alert-success">Guardado.</div>';
@@ -148,7 +148,7 @@ class Gsc_Sync extends Module
             $tab = 'schema';
         } elseif (Tools::isSubmit('fix_save')) {
             $notice = $this->saveFix();
-            $tab = Tools::getValue('back') === 'gsc' ? 'gsc' : 'audit';
+            $tab = Tools::getValue('gsd_back') === 'gsc' ? 'gsc' : 'audit';
         } elseif (Tools::isSubmit('alt_fill')) {
             $notice = $this->fillAlt();
             $tab = 'audit';
@@ -502,7 +502,7 @@ class Gsc_Sync extends Module
     {
         $connected = $this->isConfigured();
         $form = '<form method="post" action="' . $this->h($action) . '" class="form-inline" style="margin-bottom:14px">'
-            . '<input type="hidden" name="sd_auto" value="' . (Configuration::get('GSC_SD_AUTO') ? 1 : 0) . '"><input type="hidden" name="back" value="gsc">'
+            . '<input type="hidden" name="sd_auto" value="' . (Configuration::get('GSC_SD_AUTO') ? 1 : 0) . '"><input type="hidden" name="gsd_back" value="gsc">'
             . '<button class="btn btn-primary" name="run_audit" value="1">Actualizar datos</button> '
             . '<button class="btn btn-default" name="idx_run" value="1" title="Pregunta a Google si sus páginas clave están indexadas">Comprobar indexación</button> '
             . '<span class="text-muted" style="font-size:12px">' . ($connected ? 'Conectado a ' . $this->h((string) Configuration::get('GSC_SITE_URL')) : 'Sin conexión: configúrala en «Ajustes».') . '</span></form>';
@@ -1427,7 +1427,7 @@ class Gsc_Sync extends Module
 
         $home = (int) Configuration::get('PS_HOME_CATEGORY');
         $cats = $db->executeS(
-            "SELECT c.id_category, cs.date_upd FROM {$p}category c
+            "SELECT c.id_category, c.date_upd FROM {$p}category c
              JOIN {$p}category_shop cs ON cs.id_category = c.id_category AND cs.id_shop = $shop
              WHERE c.active = 1 AND c.id_category <> $home AND c.is_root_category = 0 ORDER BY c.id_category"
         ) ?: [];
@@ -1475,10 +1475,19 @@ class Gsc_Sync extends Module
             }
             $langs = method_exists('Language', 'getIDs') ? Language::getIDs(true) : [(int) Configuration::get('PS_LANG_DEFAULT')];
             foreach ($langs as $lang) {
-                $from = Rules404::normalizePath((string) parse_url((string) $this->context->link->getProductLink($p, null, null, null, (int) $lang), PHP_URL_PATH));
                 $to = Rules404::validateTarget((string) parse_url((string) $this->context->link->getCategoryLink((int) $p->id_category_default, null, (int) $lang), PHP_URL_PATH), $this->shopHost());
-                if ($from !== null && $to !== null && $from !== '/' && rtrim($to, '/') !== $from) {
-                    Monitor404::upsertRedirect($from, $to, 301);
+                if ($to === null) {
+                    continue;
+                }
+                // The address Google knows includes the category rewrite; also keep the form without it.
+                $cat = (string) Category::getLinkRewrite((int) $p->id_category_default, (int) $lang);
+                $links = [$this->context->link->getProductLink($p, null, $cat !== '' ? $cat : null, null, (int) $lang)];
+                $links[] = $this->context->link->getProductLink($p, null, null, null, (int) $lang);
+                foreach (array_unique($links) as $link) {
+                    $from = Rules404::normalizePath((string) parse_url((string) $link, PHP_URL_PATH));
+                    if ($from !== null && $from !== '/' && rtrim($to, '/') !== $from) {
+                        Monitor404::upsertRedirect($from, $to, 301);
+                    }
                 }
             }
         } catch (Throwable $e) {

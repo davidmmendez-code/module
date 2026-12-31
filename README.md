@@ -46,3 +46,15 @@ tests/ChannelClassifierTest.php
 - [ ] Importación de costes (Windsor.ai) y ROAS
 - [ ] PrestaShop 1.7
 - [ ] Export a GA4 (Measurement Protocol)
+
+## 1.14.2 — correcciones encontradas al probar en un PrestaShop 8.2.3 real
+
+El módulo se instaló en un PrestaShop 8.2.3 con base de datos MariaDB y se usó con el navegador (inicio de sesión de administrador incluido). Resultado:
+
+- **Guardar desde el editor llevaba al panel principal.** PrestaShop reserva el campo `back` para «a dónde volver»; el módulo usaba ese nombre y PrestaShop redirigía a una dirección inválida. El campo ahora se llama `gsd_back`. El texto sí se guardaba, pero no se veía.
+- **El sitemap daba error 500** al pedir las categorías (columna inexistente en la tabla de tiendas). Corregido.
+- **Redirección automática al borrar un producto** guardaba la dirección sin la categoría, que no es la que Google conoce. Ahora guarda las dos.
+
+Comprobado en real: instalación, tablas y hooks, auditoría, guardar y deshacer títulos y descripciones, texto de categoría (con bloqueo de marcas `[COMPLETAR]` y limpieza de `<script>`), alt de imágenes y deshacer, captura de 404, redirección 301 en la tienda, redirección al borrar un producto, cron con token, y el marcado schema en la ficha de producto.
+
+No comprobado: llamadas reales a Google (Search Console, PageSpeed), envío de email, PrestaShop 9 y 1.7.8.

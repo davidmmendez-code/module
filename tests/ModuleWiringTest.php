@@ -42,7 +42,7 @@ class Product { static $store = [7 => ['meta_title' => [1 => ''], 'meta_descript
   function __construct($id) { if (isset(self::$store[$id])) { $this->id = $id; $this->meta_title = self::$store[$id]['meta_title']; $this->meta_description = self::$store[$id]['meta_description']; } }
   function update() { self::$store[$this->id] = ['meta_title' => $this->meta_title, 'meta_description' => $this->meta_description]; self::$updates++; return true; } }
 class Category { static $store = [5 => ['description' => [1 => '']]]; public $id, $description; function __construct($id) { if (isset(self::$store[$id])) { $this->id = $id; $this->description = self::$store[$id]['description']; } }
-  function update() { self::$store[$this->id]['description'] = $this->description; return true; } }
+  static function getLinkRewrite($id, $lang) { return "cat"; } function update() { self::$store[$this->id]['description'] = $this->description; return true; } }
 class Module { public $name, $tab, $version, $author, $need_instance, $ps_versions_compliancy, $bootstrap, $displayName, $description, $context;
   function __construct() { $this->context = Context::getContext(); } function install() { return true; } function uninstall() { return true; } function registerHook($h) { return true; } }
 
@@ -113,7 +113,7 @@ $expect('audit tab: draft with the page text and the shop name', $page, 'Ver pro
 $expect('audit tab: the editor shows the recommendations checklist, a title for pages without one and the live preview', $page, 'Qué conviene hacer', 'Entre 70 y 155 caracteres', 'name="fix_title" maxlength="255" value="Singer 14SH654 Overlock', 'gsd-serp', 'name="fix_desc"');
 echo substr_count($page, 'name="fix_title"') === 1 ? "ok:   only the text finding gets an editor (images finding: link only)\n" : "FAIL: editor count\n"; $fails += substr_count($page, 'name="fix_title"') === 1 ? 0 : 1;
 
-$save = ['fix_save' => 1, 'fix_type' => 'product', 'fix_id' => 7, 'fix_code' => 'meta_description_missing', 'back' => 'audit',
+$save = ['fix_save' => 1, 'fix_type' => 'product', 'fix_id' => 7, 'fix_code' => 'meta_description_missing', 'gsd_back' => 'audit',
     'fix_title' => 'Singer 14SH654 | Overlock <b>x</b>', 'fix_desc' => 'Remalladora de 4 hilos; ideal para punto elástico. Descúbrelo en Mi Tienda.'];
 $out = $run($save);
 $expect('save: confirmation', $out, 'Guardado en la tienda', 'título SEO y meta descripción');
