@@ -1,5 +1,7 @@
 <?php
 /** Renders the audit report as HTML for the module page. No PrestaShop dependencies. */
+require_once __DIR__ . "/FixAdvisor.php";
+
 class SeoReportView
 {
     const LABEL = ['high' => 'Alta', 'medium' => 'Media', 'low' => 'Baja'];
@@ -122,7 +124,7 @@ class SeoReportView
             $x = $g['text'];
             $now = trim(strip_tags((string) $x['current']));
             return '<div class="gsd-ra">' . $links . '</div><details class="gsd-edit"><summary class="gsd-act">' . ($x['saved'] ? '✔ Guardado · ver o cambiar de nuevo' : 'Ver borrador del texto y editar') . '</summary>'
-                . '<form method="post" action="' . self::h($action) . '"><input type="hidden" name="text_save" value="1"><input type="hidden" name="text_id" value="' . (int) $x['id'] . '"><input type="hidden" name="back" value="' . self::h($back) . '">'
+                . '<form method="post" action="' . self::h($action) . '"><input type="hidden" name="text_save" value="1"><input type="hidden" name="text_id" value="' . (int) $x['id'] . '"><input type="hidden" name="gsd_back" value="' . self::h($back) . '">'
                 . '<p class="gsd-why">Borrador con datos reales de tu tienda (productos, marcas, subcategorías). Lo que solo tú sabes está marcado como «[COMPLETAR: …]»: sustitúyelo por tu texto; mientras queden marcas no se puede guardar. '
                 . 'Etiquetas permitidas: &lt;p&gt; &lt;h2&gt; &lt;h3&gt; &lt;ul&gt; &lt;ol&gt; &lt;li&gt; &lt;strong&gt; &lt;em&gt;. Apunta a 100–300 palabras.</p>'
                 . '<label>Texto de la categoría <span class="gsd-k">Ahora: ' . ($now === '' ? '<i>vacío</i>' : '«' . self::h(mb_substr($now, 0, 120)) . (mb_strlen($now) > 120 ? '…' : '') . '»') . '</span></label>'
@@ -137,7 +139,7 @@ class SeoReportView
         $form = '<details class="gsd-edit"><summary class="gsd-act">' . ($fix['saved'] ? '✔ Guardado · ver o cambiar de nuevo' : 'Ver propuesta y editar') . '</summary>'
             . '<form method="post" action="' . self::h($action) . '" data-host="' . self::h($host) . '">'
             . '<input type="hidden" name="fix_save" value="1"><input type="hidden" name="fix_type" value="' . self::h($fix['type']) . '"><input type="hidden" name="fix_id" value="' . (int) $fix['id'] . '">'
-            . '<input type="hidden" name="fix_code" value="' . self::h($fix['code']) . '"><input type="hidden" name="back" value="' . self::h($back) . '">'
+            . '<input type="hidden" name="fix_code" value="' . self::h($fix['code']) . '"><input type="hidden" name="gsd_back" value="' . self::h($back) . '">'
             . '<p class="gsd-why">' . self::h($fix['why']) . '</p>'
             . self::tips($fix['tips'] ?? [])
             . '<label>Título SEO <span class="gsd-k">Ahora: ' . $cur($fix['current_title']) . '</span></label>'
@@ -211,7 +213,11 @@ class SeoReportView
                     foreach ($g['lines'] as $l) {
                         $html .= '<div class="gsd-rl">' . self::h($l) . '</div>';
                     }
-                    $html .= self::editor($g, $action, $back) . '</div>';
+                    $html .= self::editor($g, $action, $back);
+                    if ($action !== '' && $g['fix'] === null && empty($g['text']) && $g['edit_url'] === '' && FixAdvisor::editable((string) ($x['code'] ?? ''))) {
+                        $html .= '<div class="gsd-ra"><span class="gsd-k">No se puede editar desde aquí: no es un producto, una categoría ni una página de contenido de PrestaShop (por ejemplo la portada, una marca o una dirección con filtros). Ábrela con el enlace ↗ y cámbiala en PrestaShop.</span></div>';
+                    }
+                    $html .= '</div>';
                 }
                 $html .= '</div>';
                 if (count($groups) > self::PAGE_SIZE) {
